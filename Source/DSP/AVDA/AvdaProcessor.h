@@ -1,0 +1,139 @@
+#pragma once
+
+#include "DSP/AVDA/AvdaParameters.h"
+#include "DSP/AVDA/EventDetectors.h"
+#include "DSP/AVDA/LevelingEngine.h"
+#include "DSP/AVDA/PhraseMemory.h"
+#include "DSP/AVDA/VoiceAnalyzer.h"
+#include "DSP/Meters/Telemetry.h"
+#include "DSP/Spectral/Svf.h"
+
+#include <array>
+#include <cstdint>
+
+namespace zygote::dsp
+{
+/** ZYGOTE Adaptive Vocal Dynamics Architecture — top-level processor.
+
+    Signal flow and equations: docs/DSP_MATHEMATICS.md, docs/ARCHITECTURE.md section 2.
+    Real-time contract: no allocation, no locks, no I/O, no virtual calls per sample; every
+    state is preallocated for up to kMaxChannels channels. Output does not depend on how the host
+    partitions the stream into blocks (control-rate ticks follow a global sample counter).
+    Latency: 0 samples. */
+class AvdaProcessor
+{
+public:
+    static constexpr int kMaxChannels = 2;
+    static constexpr int kControlInterval = 16;
+
+    void prepare (double sampleRate, int maxBlockSize, int numChannels) noexcept;
+    void reset() noexcept;
+
+    /** Sets new parameter targets; continuous values are smoothed internally. RT-safe. */
+    void setParameters (const AvdaParameters& parameters) noexcept;
+    [[nodiscard]] const AvdaParameters& getParameters() const noexcept { return target; }
+
+    /** In-place processing of numChannels (1 or 2) channels. If telemetry is not null it must
+        hold numSamples * kTelNumColumns floats and receives one row per sample. */
+    void process (float* const* channels, int numChannels, int numSamples, float* telemetry = nullptr) noexcept;
+
+    [[nodiscard]] const BlockTelemetry& getBlockTelemetry() const noexcept { return block; }
+    [[nodiscard]] const PlosiveDetector& getPlosiveDetector() const noexcept { return plosiveDetector; }
+
+    /** Voice statistics for the automatic adaptation. readSnapshot() from one non-audio thread. */
+    [[nodiscard]] VoiceAnalyzer& getVoiceAnalyzer() noexcept { return analyzer; }
+    /** Clears the accumulated statistics (call while not processing, e.g. from prepare/reset). */
+    void resetVoiceStatistics() noexcept { analyzer.reset(); }
+    [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
+
+    /** Measurement hook (MEASUREMENT_PROTOCOL 4.5/4.7): forces a constant broadband gain
+        reduction and disables every adaptive gain so the static audio path can be measured.
+        A negative value restores normal operation. Not exposed to the plugin user. */
+    void setFrozenGainReductionForTest (double gainReductionDb) noexcept { frozenGrDb = gainReductionDb; }
+
+private:
+    struct Smoothed
+    {
+        double current = 0.0, target = 0.0;
+        void snap() noexcept { current = target; }
+        void step (double a) noexcept
+        {
+            current = target + a * (current - target);
+            if (std::abs (current - target) < 1.0e-9) // lands exactly, so "off" is bit-exact again
+                current = target;
+        }
+    };
+
+    struct ChannelState
+    {
+        Svf vlf, lo, body, sib, hi, sidechainHpf, peakHpf;
+        Svf kShelfIn, kRlbIn, kShelfOut, kRlbOut;
+    };
+
+    void controlTick() noexcept;
+    void updateFilters (bool force) noexcept;
+    void applyTargetsToSmoothers() noexcept;
+    void snapSmoothers() noexcept;
+
+    double fs = 48000.0;
+    int preparedChannels = 2;
+    bool prepared = false;
+
+    AvdaParameters target;
+    ModeStrategy strategyTarget = strategyFor (AvdaMode::Studio);
+
+    // Control-rate smoothed parameters.
+    Smoothed threshold, slope, knee, ceiling, amount, articulation, sibilance, deEss, plosive, plosiveCut,
+        phraseMemory, liftMax, sibFreqLog2, plosiveFreqLog2, hpfFreqLog2;
+    // Control-rate smoothed strategy values.
+    Smoothed sPeakSlope, sPeakKnee, sAllowance, sMaskWeight, sRelief, sReliefMax, sSafety, sFreeze, sDensityBeta,
+        sLiftAlpha, sMemoryGate;
+    // Character drives (one per model, so that switching model cross-fades).
+    Smoothed fetDrive, transformerDrive;
+    std::array<CharacterChannel, kMaxChannels> character {};
+    double aParam = 0.0;
+
+    // Per-sample smoothed linear gains and mix.
+    double gIn = 1.0, gOut = 1.0, mixNow = 1.0, gInTarget = 1.0, gOutTarget = 1.0, mixTarget = 1.0, aGain = 0.0;
+    double bypassMix = 0.0, bypassStep = 0.0;
+
+    std::array<ChannelState, kMaxChannels> ch {};
+    double appliedSibFreq = 0.0, appliedPlosiveFreq = 0.0, appliedHpfFreq = 0.0;
+
+    // Linked mean-power envelopes. The fast ones share one symmetric time constant so that ratios
+    // between bands are unbiased: peak-riding (fast-attack/slow-release) envelopes would add each
+    // band's waveform crest factor to the ratio (found while calibrating the plosive detector:
+    // a ~7 dB bias between a harmonic body band and a sinusoidal pop).
+    OnePole eVlfFast, eBodyFast, eSibFast, eHiFast;
+    OnePole eVlfSlow, eHiSlow, eShortTerm;
+
+    PhraseMemory phrase;
+    ArticulationDetector articulationDetector;
+    SibilanceDetector sibilanceDetector;
+    PlosiveDetector plosiveDetector;
+    LevelingEngine leveler;
+    PeakEngine peak;
+    VoiceAnalyzer analyzer;
+    VoiceAnalyzer::Tick pendingTick {};
+    double tickVlf = 0.0, tickBody = 0.0, tickHi = 0.0;
+    bool tickOnset = false;
+    int tickSamples = 0;
+
+    double cachedAttackMs = -1.0, cachedReleaseMs = -1.0, cachedRmsMs = -1.0, cachedMemTau = -1.0, cachedPeakAttack = -1.0;
+    double aPeakRelease = 0.0, aLift = 0.0;
+    double lift = 0.0;
+    double density = 0.0;
+    double lastFreeze = 0.0;
+    double prevLevelerPower = 0.0;
+    bool pendingEvent = false, prevPeakActive = false;
+    std::uint64_t sampleCounter = 0;
+
+    // Auto gain (loudness-based make-up, K-weighting approximation, gated, tau = 10 s).
+    double eKIn = 0.0, eKOut = 0.0, aAutoGain = 0.0, autoGainDb = 0.0, autoGainLin = 1.0;
+    bool autoGainWasOn = false;
+
+    double frozenGrDb = -1.0;
+    BlockTelemetry block;
+};
+
+} // namespace zygote::dsp

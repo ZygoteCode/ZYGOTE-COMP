@@ -1,0 +1,82 @@
+// zygote_ui_snapshot - renders the plugin editor off-screen to a PNG after processing synthetic
+// vocal-like audio, so the interface can be reviewed without a host.
+//
+//   zygote_ui_snapshot <out.png> [width height]
+
+#include "PluginEditor/PluginEditor.h"
+#include "PluginProcessor/PluginProcessor.h"
+
+#include <cmath>
+
+int main (int argc, char** argv)
+{
+    if (argc < 2)
+    {
+        std::printf ("usage: zygote_ui_snapshot <out.png> [width height]\n");
+        return 2;
+    }
+    const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
+    const int width = argc >= 4 ? std::atoi (argv[2]) : 1080;
+    const int height = argc >= 4 ? std::atoi (argv[3]) : 720;
+
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    zygote::ZygoteCompProcessor processor;
+    if (auto* t = processor.getValueTreeState().getParameter (zygote::params::id::threshold))
+        t->setValueNotifyingHost (t->convertTo0to1 (-34.0f));
+    const double fs = 48000.0;
+    const int block = 480; // 10 ms
+    processor.setPlayConfigDetails (2, 2, fs, block);
+    processor.prepareToPlay (fs, block);
+
+    std::unique_ptr<juce::AudioProcessorEditor> editorBase (processor.createEditorAndMakeActive());
+    auto* editor = dynamic_cast<zygote::ZygoteCompEditor*> (editorBase.get());
+    if (editor == nullptr)
+        return 1;
+    editor->setSize (width, height);
+
+    // ~6 s of syllables: vowels with varying level, a sibilant burst and a low pop now and then.
+    juce::AudioBuffer<float> buffer (2, block);
+    juce::MidiBuffer midi;
+    juce::Random rng (42);
+    double phase = 0.0;
+    const int totalBlocks = 600;
+    for (int b = 0; b < totalBlocks; ++b)
+    {
+        const double t0 = b * block / fs;
+        const double syllable = std::fmod (t0, 0.25);
+        const double phraseGain = 0.25 * (1.0 + 0.6 * std::sin (t0 * 1.3));
+        const bool inPause = std::fmod (t0, 2.0) > 1.6;
+        for (int i = 0; i < block; ++i)
+        {
+            const double t = t0 + i / fs;
+            double v = 0.0;
+            if (! inPause)
+            {
+                phase += 2.0 * juce::MathConstants<double>::pi * 160.0 / fs;
+                for (int k = 1; k < 20; ++k)
+                    v += std::sin (k * phase) / k;
+                v *= phraseGain * std::sin (juce::MathConstants<double>::pi * juce::jmin (1.0, syllable / 0.2));
+                if (std::fmod (t, 1.0) < 0.08)
+                    v += 0.15 * (rng.nextFloat() * 2.0f - 1.0f); // sibilant-like noise
+                if (std::fmod (t + 0.5, 3.0) < 0.05)
+                    v += 0.6 * std::sin (2.0 * juce::MathConstants<double>::pi * 45.0 * std::fmod (t + 0.5, 3.0));
+            }
+            v += 0.0005 * (rng.nextFloat() * 2.0f - 1.0f);
+            buffer.setSample (0, i, (float) v);
+            buffer.setSample (1, i, (float) v);
+        }
+        processor.processBlock (buffer, midi);
+        if (b % 2 == 0)
+            editor->refreshFromProcessor();
+    }
+
+    const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+    out.deleteFile();
+    juce::FileOutputStream stream (out);
+    juce::PNGImageFormat png;
+    if (! stream.openedOk() || ! png.writeImageToStream (image, stream))
+        return 1;
+    std::printf ("wrote %s (%dx%d)\n", out.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
+    editorBase.reset();
+    return 0;
+}

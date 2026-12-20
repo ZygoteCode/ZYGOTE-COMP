@@ -1,0 +1,210 @@
+# ZYGOTE COMP — Protocollo di misura e validazione
+
+> Stato: **v0.1**. Fonti degli standard e dei metodi: `docs/RESEARCH.md` §7 e
+> `docs/research/research_notes/…/commercial_landscape_and_validation.md`.
+
+## 1. Principi
+
+1. **Nessun numero senza script.** Ogni valore in un report è prodotto da uno script versionato
+   in `Analysis/Python/` che chiama il renderer `zygote_render` (stesso codice DSP del plugin).
+2. **Tracciabilità.** Ogni report registra: versione del motore DSP (`DspInfo`), commit (se
+   disponibile), parametri completi, frequenza di campionamento, seme casuale, data.
+3. **Definizioni esplicite.** Non esiste una definizione AES/IEC dei tempi di attack/release per i
+   compressori professionali (l'unica definizione standard trovata è in ANSI S3.22 per gli
+   apparecchi acustici). Ogni tempo riportato dichiara la sua definizione.
+4. **I fallimenti si riportano.** Un risultato peggiore della baseline compare nel report con la
+   stessa evidenza di un miglioramento.
+5. **Sviluppo e test separati.** Le soglie dei rivelatori si tarano sul set di sviluppo; i
+   numeri finali si misurano su un set di test mai usato per la taratura.
+
+## 2. Infrastruttura
+
+| Componente | Ruolo |
+|---|---|
+| `zygote_render` | legge WAV, applica AVDA o una baseline con parametri da riga di comando/JSON, scrive WAV d'uscita e telemetria per campione (GR per contributo, confidenze, attività) in CSV/NPY |
+| `Analysis/Python/signals.py` | generatore deterministico dei segnali di test (§3) |
+| `Analysis/Python/measure_*.py` | misure (§4–6) |
+| `Analysis/Reports/generated/` | report Markdown + grafici PNG + dati grezzi (rigenerabili, non versionati) |
+| `Analysis/Reports/*.md` | report consolidati e firmati per milestone (versionati) |
+
+Ambiente Python fissato: NumPy 2.4.6, SciPy 1.17.1, Matplotlib 3.11.2 (`.venv`).
+
+**Convenzione di livello.** I rivelatori usano la potenza $10\log_{10}\overline{x^2}$: un'onda
+quadra a fondo scala vale 0 dB, una sinusoide a fondo scala **−3,01 dB**. AES17 definisce invece
+0 dBFS come il valore RMS di una sinusoide a fondo scala. Le soglie dell'interfaccia sono espresse
+nella convenzione interna; i report indicano sempre quale convenzione usano.
+
+## 3. Segnali di test
+
+| Segnale | Parametri | Uso |
+|---|---|---|
+| Impulso unitario | 1 campione | latenza, risposta all'impulso a GR congelata |
+| Gradino di tono (tone burst) | portante 1 kHz, salti di 10/20/30 dB attraverso la soglia | attack, release, overshoot |
+| Sinusoide a gradini | 1 kHz, −90…0 dBFS a passi di 1 dB, assestamento 500 ms | curva statica |
+| Sweep esponenziale (ESS) | 20 Hz–20 kHz, sincronizzato (Novak et al. 2015) | distorsione armonica per ordine, risposta in frequenza |
+| Rumore bianco / rosa | seme fisso | stabilità, rumore, invarianza a blocchi |
+| Multitono | 31 toni in terzi d'ottava, fasi casuali a seme fisso | risposta e IMD in regime dinamico |
+| Due toni SMPTE | 60 Hz + 7 kHz, 4:1 | IMD |
+| Due toni CCIF | 19 + 20 kHz (e 11 + 12 kHz) | IMD ad alta frequenza |
+| Portante modulata | $(1 + m\cos 2\pi f_m t)\cos 2\pi f_c t$, $f_m$ 2–36 Hz | rapporto di compressione efficace |
+| Voce sintetica etichettata | vocali a formanti con F0, jitter e vibrato; sibilanti (rumore filtrato 3,5–10 kHz); pop plosivi (impulsi LF 20–100 ms); consonanti occlusive (burst); respiri (rumore −16…−29 dB rispetto alla voce, 200–600 ms); pause con rumore di fondo | metriche vocali con ground truth, precisione/recall dei rivelatori |
+| Segnali patologici | silenzio digitale, DC, onda quadra a fondo scala, Nyquist, NaN/Inf iniettati | robustezza |
+
+Le statistiche della voce sintetica (durate dei respiri, livelli relativi, frequenze di sillaba,
+vibrato 5–7 Hz) seguono i valori pubblicati raccolti in RESEARCH §5; il generatore li espone come
+parametri, così la loro influenza sui risultati è esplicita. **Il corpus sintetico non sostituisce
+il corpus reale** (§7): serve a misure ripetibili con verità nota.
+
+## 4. Misure oggettive
+
+### 4.1 Curva statica
+Sinusoide a gradini; per ogni gradino si misura il guadagno a regime (media degli ultimi 200 ms).
+Uscite: curva misurata vs analitica (DSP_MATHEMATICS §2.1), errore massimo di soglia/ginocchio/
+rapporto. Criterio M2: errore ≤ 0,05 dB per le baseline; per AVDA si misura per modo.
+
+### 4.2 Tempi di attack e release
+Gradini di tono di 10/20/30 dB attraverso la soglia. Per ogni transizione si riportano **tre**
+definizioni:
+1. $\tau_{63}$: tempo al 63,2 % della variazione di GR (convenzione dei parametri esposti);
+2. $t_{10\text{–}90}$ (convenzione MathWorks; per un one-pole vale $\tau\ln 9$);
+3. tempo di assestamento entro 3 dB (attack) e 4 dB (release) dal regime, per analogia con ANSI S3.22.
+Più: ampiezza del gradino, portante, GR di regime, $f_s$. Criterio: $\tau_{63}$ misurato entro ±5 %
+del valore impostato a tutte le frequenze di campionamento supportate.
+
+### 4.3 Accuratezza della GR
+Differenza fra GR richiesta (telemetria) e GR effettivamente applicata (rapporto uscita/ingresso a
+regime) su tono e rumore rosa; deve essere < 0,01 dB (verifica che la catena di applicazione del
+guadagno non introduca errori).
+
+### 4.4 Overshoot di picco
+Senza lookahead un transitorio più rapido dell'attack supera il ceiling. Si misura il picco
+d'uscita oltre il ceiling nei primi 5 ms di gradini da 6, 12, 20 dB con portanti di 100 Hz, 1 kHz,
+5 kHz; si riporta anche per le baseline.
+
+### 4.5 Distorsione armonica
+- **Percorso statico**: modalità di test a GR congelata (il renderer impone una GR fissa, 0/6/12 dB),
+  THD e THD+N vs livello e vs frequenza, banda limitata a 20 kHz (stile AES17), più ESS per gli
+  spettri per ordine. Atteso: limite numerico, perché il percorso è lineare a GR costante.
+- **Regime dinamico**: toni di 50, 100, 200 Hz con compressione attiva e release brevi; THD+N vs
+  release; è la misura della distorsione da modulazione di guadagno (peggiore alle basse frequenze).
+
+### 4.6 Intermodulazione
+SMPTE (60 Hz + 7 kHz, 4:1) e CCIF (19 + 20 kHz) con GR attiva; la componente a 60 Hz che modula il
+guadagno è il caso più severo per un compressore.
+
+### 4.7 Risposta in frequenza
+ESS a GR congelata con processori di banda inattivi: atteso **piatto esatto** (identità
+complementare SVF). Con de-ess/taglio plosive forzati a profondità note: confronto con la risposta
+analitica (DSP_MATHEMATICS §4.4–4.5).
+
+### 4.8 Rumore
+Rumore idle con ingresso silenzioso (atteso: silenzio esatto) e con ingresso a basso livello;
+spettro del rumore; guadagno applicato al rumore nelle pause (metrica vocale C3-d).
+
+### 4.9 Coerenza stereo
+Il guadagno è unico per tutti i canali: L e R devono ricevere GR identica campione per campione;
+un segnale mono duplicato su due canali deve dare uscite identiche fra loro e uguali al
+processamento mono.
+
+### 4.10 Stabilità e robustezza
+Ore di rumore e segnali casuali, gradini estremi, segnali patologici (§3): nessun NaN/Inf in uscita,
+GR entro il budget, nessun picco di CPU da denormali sul silenzio.
+
+### 4.11 CPU e memoria
+Tempo per blocco (mediana, 99° percentile) a 44,1…192 kHz con buffer 32…2048; conteggio delle
+allocazioni durante `process()` (deve essere zero). Nessuna ottimizzazione senza questa misura
+prima e dopo.
+
+### 4.12 Latenza
+Impulso: la posizione del picco d'uscita deve coincidere con quella d'ingresso (latenza 0
+dichiarata e consegnata) in ogni modo.
+
+### 4.13 Aliasing (stadio di colorazione, M4)
+Sweep acuti con colorazione attiva: livello delle componenti non armoniche vs fattore di
+sovracampionamento.
+
+### 4.14 Rapporto di compressione efficace e fedeltà dell'inviluppo
+Portante modulata (Giannoulis et al. 2012, da Stone & Moore): $R_{eff} = S_i/S_o$ vs frequenza di
+modulazione 2–36 Hz. Fedeltà dell'inviluppo (FES): correlazione degli inviluppi in dB prima/dopo.
+
+## 5. Confronti con le baseline
+
+Baseline (DSP_MATHEMATICS §8): **A** picco smooth-decoupled a ginocchio duro, **A′** smooth
+branching, **B** RMS, **B+W** RMS a ginocchio morbido, **C** attack/release automatici dal fattore
+di cresta (Giannoulis et al. 2013), **D** release a doppia costante di tempo, **E** leveler a doppio
+front-end con congelamento nelle pause (dalla letteratura sugli apparecchi acustici e dagli AGC
+broadcast) — E è la baseline più vicina ad AVDA e la più severa.
+
+Regole di equiparazione: stessa soglia, rapporto e ginocchio; tempi equivalenti; poi
+**equiparazione della GR media** sulle porzioni vocaliche del materiale sintetico; per l'ascolto,
+equiparazione di loudness integrata BS.1770-5.
+
+**Metriche vocali** (sul corpus sintetico con verità nota, poi sul corpus reale annotato):
+- (a) GR broadband durante le sibilanti rispetto alle vocali vicine;
+- (b) GR durante i pop plosivi rispetto alla vocale seguente;
+- (c) variazione di livello dei respiri;
+- (d) guadagno sul rumore di fondo nelle pause;
+- (e) livello delle code di frase rispetto alla mediana della frase;
+- (f) macro-dinamica conservata (correlazione dell'inviluppo lungo) vs micro-dinamica ridotta;
+- (g) variazione del bilanciamento spettrale a lungo termine;
+- (h) varianza della loudness a breve termine durante l'attività;
+- (i) variazione del rapporto consonante/vocale (CVR);
+- (j) precisione e recall dei rivelatori (pop, sibilanti, onset, respiri, pause).
+
+**Ablazione**: AVDA completo vs AVDA senza ciascun motore. Un motore resta solo se migliora almeno
+una metrica senza peggiorarne altre in modo rilevante.
+
+## 6. Regressione automatica
+
+- Test Catch2 su ogni build: primitivi, invarianze (blocchi, frequenze, mono/stereo), zero
+  allocazioni, trasparenza ad Amount = 0, stabilità su segnali patologici.
+- **Preset**: per ogni preset di fabbrica si processano segnali standard e si verificano
+  invarianti (nessun NaN, GR ≤ budget, nessun clipping inatteso, loudness d'uscita nei limiti
+  dichiarati dal preset) e un'impronta numerica (hash dell'uscita) per la riproducibilità.
+- **Metriche golden**: le metriche di §4–5 su segnali fissi sono confrontate con valori di
+  riferimento versionati; una variazione richiede l'aggiornamento esplicito del riferimento con
+  motivazione nel DEVELOPMENT_LOG.
+
+## 7. Corpus vocale reale
+
+Requisiti: registrazioni con licenza esplicita o permesso documentato; varietà di parlato e canto,
+registri, microfoni (condensatore, dinamico, ribbon), distanze, stanze, qualità; materiale ricco di
+sibilanti, plosive, respiri, ampia dinamica, interpretazioni espressive. Annotazioni a livello di
+frame per sibilanti, plosive, respiri, pause, code di frase, vocali tenute. Divisione sviluppo/test.
+**Stato**: da costituire — servono registrazioni del proprietario o l'approvazione di dataset
+specifici (nome, licenza, fonte, dimensione) prima di qualsiasi download.
+
+## 8. Test di ascolto
+
+Scala fattibile per un piccolo gruppo:
+1. **Udibilità**: ABX in cieco a pari loudness, ≥16 prove per ascoltatore (12/16 corrette ⇒
+   p = 0,038), preferibilmente 32 (22/32 ⇒ p = 0,025) per limitare l'errore di II tipo
+   (Leventhal 1986): un ascoltatore che sente davvero la differenza il 70 % delle volte supera
+   12/16 solo nel 45 % circa dei casi.
+2. **Artefatti**: struttura ITU-R BS.1534-3 (riferimento nascosto, ancore a 3,5 e 7 kHz, ≤12
+   stimoli, ~10 s, training, post-screening) o BS.1116-3 per impostazioni quasi trasparenti.
+3. **Beneficio**: valutazioni per attributo senza riferimento (consistenza di livello,
+   naturalezza/espressività, intelligibilità, preferenza), dichiarate "MUSHRA-like" perché la
+   registrazione grezza non è il tetto di qualità di un processore che vuole migliorarla.
+4. Loudness: equiparazione BS.1770-5 poi verifica di esperti; SPL di ascolto fisso e dichiarato.
+5. Statistica: ~20 ascoltatori selezionati se possibile; altrimenti disegni within-subject, test di
+   permutazione o ANOVA a misure ripetute, medie con IC al 95 %, effect size; ipotesi dichiarate
+   prima del test.
+
+## 9. Validazione del plugin e degli host
+
+- **Test di hosting automatico**: un eseguibile di test carica il `.vst3` compilato tramite il
+  codice di hosting VST3 di JUCE, verifica parametri, stato, latenza, elaborazione a diverse
+  frequenze e dimensioni di blocco.
+- **pluginval** (strictness ≥ 5 per ogni build, 10 periodicamente; dalla 2.0.0 esegue anche il
+  validatore Steinberg) e **validatore Steinberg** (`-e`): richiedono download e build di strumenti
+  esterni → **in attesa di approvazione**.
+- **Host reali** (installati sul sistema di sviluppo): REAPER, Cubase 14, Ableton Live 12,
+  FL Studio 2026. Checklist manuale: scansione, inserimento mono/stereo, automazione di ogni
+  parametro, salvataggio/riapertura progetto, bypass dell'host, cambio di frequenza di
+  campionamento, preset, render offline vs realtime identici, compensazione della latenza.
+
+## 10. Formato dei report
+Ogni report generato contiene: intestazione di tracciabilità (§1.2), obiettivo, segnali, impostazioni
+complete, tabella dei risultati, grafici, confronto con le baseline, **limiti e fallimenti**, comando
+esatto per rigenerarlo.

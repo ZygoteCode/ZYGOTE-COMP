@@ -1,0 +1,59 @@
+#pragma once
+
+#include <array>
+
+namespace zygote::dsp
+{
+/** Per-sample telemetry columns written by AvdaProcessor when a telemetry buffer is supplied
+    (used by the offline renderer and the measurement harness). */
+enum TelemetryColumn : int
+{
+    kTelGrLeveler = 0,   // dB, leveler GR after articulation relief
+    kTelGrPeak,          // dB, peak engine GR (incl. safety limiter)
+    kTelGrBroadband,     // dB, coordinated broadband GR (after budget, before Amount)
+    kTelLift,            // dB, upward lift
+    kTelGrSibilance,     // dB, split-band sibilance cut
+    kTelGrPlosive,       // dB, dynamic low-shelf cut
+    kTelConfArticulation,
+    kTelConfSibilance,
+    kTelConfPlosive,
+    kTelActivity,        // 0 / 1
+    kTelLowLevel,        // 0..1 breath / low-level state
+    kTelLevelerLevel,    // dB, leveler detector level
+    kTelFloor,           // dB, noise floor estimate
+    kTelPhraseLevel,     // dB, gated phrase level
+    kTelTotalGain,       // dB, applied broadband gain incl. Amount, lift and makeup
+    kTelDensity,         // 0..1 transient density
+    kTelNumColumns
+};
+
+inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
+    "gr_leveler", "gr_peak", "gr_broadband", "lift", "gr_sibilance", "gr_plosive",
+    "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
+    "leveler_level", "floor", "phrase_level", "total_gain", "density"
+};
+
+/** Block summary for meters (filled by every process() call; plain data, no atomics). */
+struct BlockTelemetry
+{
+    float inputPeak[2]  {};
+    float outputPeak[2] {};
+    float inputRmsDb  = -120.0f;
+    float outputRmsDb = -120.0f;
+    float grLevelerMax   = 0.0f;
+    float grPeakMax      = 0.0f;
+    float grBroadbandMax = 0.0f;
+    float grSibilanceMax = 0.0f;
+    float grPlosiveMax   = 0.0f;
+    float liftMean       = 0.0f;
+    float confArticulationMax = 0.0f;
+    float confSibilanceMax    = 0.0f;
+    float confPlosiveMax      = 0.0f;
+    float totalGainDb    = 0.0f;   // last sample
+    float floorDb        = -120.0f;
+    float phraseLevelDb  = -120.0f;
+    float autoGainDb     = 0.0f;
+    bool  active         = false;
+};
+
+} // namespace zygote::dsp

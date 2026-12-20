@@ -1,0 +1,165 @@
+#include "Parameters/ParameterLayout.h"
+
+namespace zygote::params
+{
+namespace
+{
+    using juce::AudioParameterFloatAttributes;
+    using juce::NormalisableRange;
+    using juce::ParameterID;
+
+    juce::String formatDb (float v, int) { return juce::String (v, 1) + " dB"; }
+    juce::String formatPercent (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
+    juce::String formatMs (float v, int) { return v < 10.0f ? juce::String (v, 2) + " ms" : juce::String (v, 1) + " ms"; }
+    juce::String formatRatio (float v, int) { return juce::String (v, v < 10.0f ? 2 : 1) + ":1"; }
+    juce::String formatHz (float v, int)
+    {
+        return v >= 1000.0f ? juce::String (v / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
+    }
+
+    NormalisableRange<float> skewed (float lo, float hi, float centre, float step = 0.0f)
+    {
+        NormalisableRange<float> r (lo, hi, step);
+        r.setSkewForCentre (centre);
+        return r;
+    }
+
+    void addFloat (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const char* pid, const char* name,
+                   NormalisableRange<float> range, float defaultValue, juce::String (*fmt) (float, int), const char* label)
+    {
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            ParameterID { pid, 1 }, name, range, defaultValue,
+            AudioParameterFloatAttributes().withLabel (label).withStringFromValueFunction (fmt)));
+    }
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    const auto d = dsp::modeDefaults (dsp::AvdaMode::Studio);
+
+    juce::StringArray modes;
+    for (int m = 0; m < dsp::kNumModes; ++m)
+        modes.add (dsp::modeName ((dsp::AvdaMode) m));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::mode, 1 }, "Mode", modes,
+                                                              (int) dsp::AvdaMode::Studio));
+
+    addFloat (layout, id::amount, "Amount", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.amount, formatPercent, "");
+    addFloat (layout, id::threshold, "Threshold", NormalisableRange<float> (-60.0f, 0.0f, 0.01f), (float) d.thresholdDb, formatDb, "dB");
+    addFloat (layout, id::ratio, "Ratio", skewed (1.0f, 20.0f, 4.0f, 0.01f), (float) d.ratio, formatRatio, "");
+    addFloat (layout, id::knee, "Knee", NormalisableRange<float> (0.0f, 24.0f, 0.1f), (float) d.kneeDb, formatDb, "dB");
+    addFloat (layout, id::attack, "Attack", skewed (0.1f, 100.0f, 10.0f, 0.01f), (float) d.attackMs, formatMs, "ms");
+    addFloat (layout, id::release, "Release", skewed (10.0f, 2000.0f, 200.0f, 0.1f), (float) d.releaseMs, formatMs, "ms");
+    addFloat (layout, id::peakCeiling, "Peak Ceiling", NormalisableRange<float> (0.0f, 30.0f, 0.1f), (float) d.peakCeilingDb, formatDb, "dB");
+    addFloat (layout, id::articulation, "Articulation", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.articulation, formatPercent, "");
+    addFloat (layout, id::sibilance, "Sibilance Protection", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.sibilance, formatPercent, "");
+    addFloat (layout, id::deEss, "De-Ess", NormalisableRange<float> (0.0f, 12.0f, 0.1f), (float) d.deEssDb, formatDb, "dB");
+    addFloat (layout, id::sibilanceFreq, "Sibilance Freq", skewed (3000.0f, 12000.0f, 6000.0f, 1.0f), (float) d.sibilanceFreqHz, formatHz, "Hz");
+    addFloat (layout, id::plosive, "Plosive Protection", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.plosive, formatPercent, "");
+    addFloat (layout, id::plosiveCut, "Plosive Cut", NormalisableRange<float> (0.0f, 18.0f, 0.1f), (float) d.plosiveCutDb, formatDb, "dB");
+    addFloat (layout, id::plosiveFreq, "Plosive Freq", skewed (60.0f, 300.0f, 150.0f, 1.0f), (float) d.plosiveFreqHz, formatHz, "Hz");
+    addFloat (layout, id::phraseMemory, "Phrase Memory", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.phraseMemory, formatPercent, "");
+    addFloat (layout, id::lift, "Lift", NormalisableRange<float> (0.0f, 12.0f, 0.1f), (float) d.liftDb, formatDb, "dB");
+    addFloat (layout, id::sidechainHpf, "Sidechain HPF", skewed (20.0f, 300.0f, 80.0f, 1.0f), (float) d.sidechainHpfHz, formatHz, "Hz");
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::autoGain, 1 }, "Auto Gain", d.autoGain));
+    juce::StringArray characters;
+    for (int c = 0; c < (int) dsp::CharacterType::Count; ++c)
+        characters.add (dsp::characterName ((dsp::CharacterType) c));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::character, 1 }, "Character", characters, 0));
+    addFloat (layout, id::drive, "Drive", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 0.0f, formatPercent, "");
+    addFloat (layout, id::inputGain, "Input Gain", NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f, formatDb, "dB");
+    addFloat (layout, id::outputGain, "Output Gain", NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f, formatDb, "dB");
+    addFloat (layout, id::mix, "Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f, formatPercent, "");
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::bypass, 1 }, "Bypass", false));
+    return layout;
+}
+
+//==================================================================================================
+ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
+{
+    auto get = [&s] (const char* pid) {
+        auto* p = s.getRawParameterValue (pid);
+        jassert (p != nullptr);
+        return p;
+    };
+    mode = get (id::mode);
+    amount = get (id::amount);
+    threshold = get (id::threshold);
+    ratio = get (id::ratio);
+    knee = get (id::knee);
+    attack = get (id::attack);
+    release = get (id::release);
+    peakCeiling = get (id::peakCeiling);
+    articulation = get (id::articulation);
+    sibilance = get (id::sibilance);
+    deEss = get (id::deEss);
+    sibilanceFreq = get (id::sibilanceFreq);
+    plosive = get (id::plosive);
+    plosiveCut = get (id::plosiveCut);
+    plosiveFreq = get (id::plosiveFreq);
+    phraseMemory = get (id::phraseMemory);
+    lift = get (id::lift);
+    sidechainHpf = get (id::sidechainHpf);
+    autoGain = get (id::autoGain);
+    character = get (id::character);
+    drive = get (id::drive);
+    inputGain = get (id::inputGain);
+    outputGain = get (id::outputGain);
+    mix = get (id::mix);
+    bypass = get (id::bypass);
+}
+
+dsp::AvdaParameters ParameterReader::read() const noexcept
+{
+    dsp::AvdaParameters p;
+    p.mode            = (dsp::AvdaMode) juce::jlimit (0, dsp::kNumModes - 1, juce::roundToInt (mode->load()));
+    p.amount          = amount->load();
+    p.thresholdDb     = threshold->load();
+    p.ratio           = ratio->load();
+    p.kneeDb          = knee->load();
+    p.attackMs        = attack->load();
+    p.releaseMs       = release->load();
+    p.peakCeilingDb   = peakCeiling->load();
+    p.articulation    = articulation->load();
+    p.sibilance       = sibilance->load();
+    p.deEssDb         = deEss->load();
+    p.sibilanceFreqHz = sibilanceFreq->load();
+    p.plosive         = plosive->load();
+    p.plosiveCutDb    = plosiveCut->load();
+    p.plosiveFreqHz   = plosiveFreq->load();
+    p.phraseMemory    = phraseMemory->load();
+    p.liftDb          = lift->load();
+    p.sidechainHpfHz  = sidechainHpf->load();
+    p.autoGain        = autoGain->load() >= 0.5f;
+    p.character       = (dsp::CharacterType) juce::jlimit (0, (int) dsp::CharacterType::Count - 1, juce::roundToInt (character->load()));
+    p.drive           = drive->load();
+    p.inputGainDb     = inputGain->load();
+    p.outputGainDb    = outputGain->load();
+    p.mix             = mix->load();
+    p.bypass          = bypass->load() >= 0.5f;
+    return p;
+}
+
+void applyModeDefaults (juce::AudioProcessorValueTreeState& state, dsp::AvdaMode mode)
+{
+    const auto d = dsp::modeDefaults (mode);
+    auto set = [&state] (const char* pid, double value) {
+        if (auto* p = state.getParameter (pid))
+            p->setValueNotifyingHost (p->convertTo0to1 ((float) value));
+    };
+    set (id::amount, d.amount);
+    set (id::ratio, d.ratio);
+    set (id::knee, d.kneeDb);
+    set (id::attack, d.attackMs);
+    set (id::release, d.releaseMs);
+    set (id::peakCeiling, d.peakCeilingDb);
+    set (id::articulation, d.articulation);
+    set (id::sibilance, d.sibilance);
+    set (id::deEss, d.deEssDb);
+    set (id::plosive, d.plosive);
+    set (id::plosiveCut, d.plosiveCutDb);
+    set (id::phraseMemory, d.phraseMemory);
+    set (id::lift, d.liftDb);
+}
+
+} // namespace zygote::params

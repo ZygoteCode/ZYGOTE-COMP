@@ -1,0 +1,107 @@
+# ZYGOTE COMP — Roadmap di sviluppo e piano prioritizzato
+
+> Stato al 20/12/2026. Ogni milestone ha **criteri di uscita misurabili**: una milestone è chiusa
+> solo quando i test e le misure corrispondenti passano e i risultati sono registrati in
+> `docs/DEVELOPMENT_LOG.md`.
+
+## Milestone e criteri di uscita
+
+### Stato al 20/12/2026
+| Milestone | Stato |
+|---|---|
+| M1 Ricerca e progetto | **completata** |
+| M2 Fondamenta DSP | **completata** (criteri di uscita verificati, report M2) |
+| M3 Nucleo AVDA | **completata su corpus sintetico** (M3_REPORT); taratura su voci reali da fare |
+| M4 Colorazione | **prima versione** (FET/Transformer-inspired, misurata con test unitari); caratterizzazione THD/aliasing completa nell'harness da fare |
+| M5 Adattamento | **prima versione** (AUTO, override, Auto Amount, Apply Recommended) |
+| M6 Preset | **completata** (123 preset, gestione completa, regressione) |
+| M7 Interfaccia | **prima versione completa**; verifica d'uso in DAW da fare |
+| M8 Qualità | **in corso**: RT, blocchi, frequenze, hosting VST3, CPU fatti; pluginval e DAW da fare |
+| M9 Rilascio | **v0.1.0 pubblicata** (pre-release, AGPL-3.0, GitHub ZygoteCode/ZYGOTE-COMP); installer e firma del codice da fare |
+
+### M1 — Ricerca e progetto · *completata*
+- [x] Ispezione ambiente e toolchain (DEVELOPMENT_LOG, voce 1).
+- [x] Ricerca con fonti verificate su hardware di riferimento, fisica dei componenti, letteratura
+      DSP, analisi del segnale vocale, prodotti commerciali e metodi di validazione
+      (`docs/research/research_notes/`).
+- [x] Definizione AVDA e matematica (`DSP_MATHEMATICS.md`), architettura (`ARCHITECTURE.md`).
+- [x] Rapporto di ricerca consolidato (`RESEARCH.md`) e protocollo di misura
+      (`MEASUREMENT_PROTOCOL.md`).
+
+### M2 — Fondamenta DSP
+Deliverable: progetto JUCE/CMake VST3 (fatto: scheletro), pass-through trasparente, parametri,
+primitivi (fatto), rivelatori base, compressori baseline A/A′/B/C/D/E, renderer offline, harness
+Python di base, test automatici.
+Criteri di uscita:
+- curve statiche delle baseline entro **0,05 dB** dalla formula analitica (sweep −80…0 dB);
+- costanti di tempo misurate entro **±5 %** a 44,1/48/88,2/96/176,4/192 kHz;
+- **zero allocazioni** in `process()` (test con `operator new` intercettato);
+- uscita **identica** per qualunque partizione in blocchi (1, 7, 64, 512, 4096, casuale);
+- Amount = 0 ⇒ uscita bit-identica all'ingresso (a parte Input/Output Gain);
+- latenza riportata = 0 e verificata con impulso.
+
+### M3 — Nucleo AVDA
+Deliverable: Phrase Memory, Vocal Leveler, Peak Control, Articulation, Sibilance, Plosive,
+Gain Coordinator, strategie dei modi, integrazione nel plugin, corpus sintetico etichettato.
+Criteri di uscita:
+- invarianti di stabilità (DSP_MATHEMATICS §4.7) verificati con rumore, gradini, silenzio,
+  segnali patologici (DC, Nyquist, NaN in ingresso);
+- precisione/recall dei rivelatori misurati sul corpus sintetico etichettato e riportati;
+- report di confronto AVDA vs baseline A–E e **ablazione** per motore, con tutte le metriche di
+  MEASUREMENT_PROTOCOL; ogni motore che non migliora almeno una metrica senza peggiorarne altre
+  in modo significativo viene semplificato o rimosso.
+
+### M4 — Colorazione ispirata ai circuiti
+Moduli separati, spenti di default, misurati singolarmente (THD vs livello/frequenza, IMD,
+aliasing, risposta in frequenza). Nessuna dichiarazione di emulazione.
+
+### M5 — Adattamento vocale
+Analisi automatica (livello, range dinamico, densità di transitori, bilanciamento spettrale,
+attività sibilante e plosiva, variazione di frase), suggerimenti con isteresi e transizioni
+lisciate, AUTO/override/Amount/Reset ai valori consigliati. Criterio: stabilità dei suggerimenti
+(nessuna oscillazione su materiale stazionario) e test su categorie di voce diverse.
+
+### M6 — Preset
+Schema JSON v1, gestione (carica/salva/rinomina/duplica/preferiti), libreria di fabbrica di
+**120–150 preset** progettati e documentati. Criterio: ogni preset di fabbrica passa il test di
+regressione (nessun NaN, GR entro budget, nessun clipping inatteso, loudness d'uscita entro i
+limiti dichiarati) ed è riproducibile bit a bit.
+
+### M7 — Interfaccia
+Meter ingresso/uscita/GR, contributi separati (picco, leveler, sibilanti, plosive), grafico
+dinamico, selettore di modo, browser preset, sezione avanzata, ridimensionamento. Criterio: nessun
+lock fra GUI e audio; 60 fps senza impatto misurabile sul thread audio.
+
+### M8 — Qualità
+Sicurezza real-time, integrazione VST3 (validatore Steinberg / pluginval, previa approvazione del
+download), automazione, tutte le frequenze di campionamento, host reali (REAPER, Cubase 14,
+Ableton Live 12, FL Studio sono installati), profiling CPU, regressione.
+
+### M9 — Rilascio
+Build Release, pacchetto di installazione, documentazione utente, preset versionati, asset.
+**Prerequisito**: decisione sulla licenza JUCE (ARCHITECTURE §11).
+
+## Piano di implementazione prioritizzato
+
+| Priorità | Lavoro | Perché prima |
+|---|---|---|
+| P0 | Baseline A/A′/B/C/D/E + renderer + harness minimo (curva statica, attack/release) | senza baseline e misure non si può dimostrare nessun beneficio AVDA |
+| P0 | Test di invarianza a blocchi, zero allocazioni, trasparenza | requisiti non negoziabili; più facili da garantire dall'inizio |
+| P1 | Phrase Memory (pavimento, attività P.56-like, livello di frase, stato basso livello) | fornisce il contesto a tutti gli altri motori |
+| P1 | Vocal Leveler (memoria, congelamento, sollievo) + Peak Control + Coordinator | nucleo del guadagno broadband |
+| P1 | Plosive e Sibilance (maschere + tagli di banda) | i casi in cui i compressori convenzionali sbagliano di più |
+| P1 | Articulation | richiede gli altri rivelatori per le salvaguardie |
+| P1 | Corpus sintetico etichettato + confronto + ablazione | valida o smentisce ogni motore |
+| P2 | Integrazione parametri completa, strategie dei modi, telemetria | rende il DSP usabile nel plugin |
+| P2 | GUI essenziale (meter + contributi) | permette ascolto e verifica in DAW |
+| P2 | Preset (schema, gestione, libreria) | richiede motore stabile e calibrato |
+| P2 | Analisi automatica | richiede le statistiche del Phrase Memory |
+| P3 | Colorazione, modalità lookahead, ottimizzazioni dopo profiling, pacchetto di rilascio | non bloccano la qualità del motore principale |
+
+## Decisioni che spettano al proprietario
+1. **Licenza JUCE** (AGPLv3 vs commerciale) prima di distribuire.
+2. **Corpus vocale reale**: registrazioni proprie o dataset con licenza esplicita da scaricare
+   (serve approvazione per ogni download: nome, fonte, dimensione).
+3. **pluginval / validatore Steinberg**: download e build da approvare.
+4. Test di ascolto in DAW: richiedono l'orecchio del proprietario (o di ascoltatori) — l'harness
+   automatico non li sostituisce.
