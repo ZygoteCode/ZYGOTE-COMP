@@ -383,9 +383,9 @@ Signal stream (double seconds, double levelDb, unsigned seed, double tiltDb = 0.
     if (tiltDb != 0.0)
     {
         // Lower vocal effort: high frequencies fall by tiltDb more than the low ones
-        // (low shelf +tiltDb, then -tiltDb overall: LF unchanged, HF -tiltDb).
+        // (low shelf +tiltDb at 1 kHz, then -tiltDb overall: LF unchanged, HF -tiltDb).
         LowShelf shelf;
-        shelf.setParameters (1500.0, 0.7071, tiltDb, kFs);
+        shelf.setParameters (1000.0, 0.7071, tiltDb, kFs);
         const double g = dbAmp (-tiltDb);
         for (auto& v : s)
             v = (float) (g * shelf.process (v));
@@ -443,7 +443,9 @@ TEST_CASE ("Distance compensation restores a voice that moved away", "[distance]
 TEST_CASE ("Distance compensation leaves most of a vocal-effort drop alone", "[distance]")
 {
     const auto loud = stream (5.0, -12.0, 21);
-    const auto soft = stream (6.0, -22.0, 22, 4.0); // 10 dB softer and 4 dB darker: lower effort
+    // 10 dB softer and 5 dB darker: lower vocal effort, with the spectral balance changing by
+    // 0.5 dB per dB of level (middle of the 0.4-0.7 dB/dB alpha-ratio slope in the literature).
+    const auto soft = stream (6.0, -22.0, 22, 5.0);
     auto x = concat ({ loud, soft });
     const auto r = render ({ x }, distanceOnly());
 
@@ -627,5 +629,6 @@ TEST_CASE ("All v0.2 engines together: block-size invariant and allocation-free"
     }
     REQUIRE (counter.allocations() == 0);
 }
+
 
 

@@ -153,7 +153,7 @@ juce::Result PresetManager::applyJson (const juce::String& text, const juce::Str
     for (auto* p : state.processor.getParameters())
     {
         auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p);
-        if (ranged == nullptr || ranged->getParameterID() == params::id::bypass)
+        if (ranged == nullptr || params::isExcludedFromPresets (ranged->getParameterID()))
             continue;
         const auto pid = ranged->getParameterID();
         float normalised = ranged->getDefaultValue();
@@ -230,7 +230,7 @@ juce::String PresetManager::captureCurrent (const juce::String& name, const juce
     for (auto* p : state.processor.getParameters())
     {
         auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p);
-        if (ranged == nullptr || ranged->getParameterID() == params::id::bypass)
+        if (ranged == nullptr || params::isExcludedFromPresets (ranged->getParameterID()))
             continue;
         const auto pid = ranged->getParameterID();
         const float value = ranged->convertFrom0to1 (ranged->getValue());

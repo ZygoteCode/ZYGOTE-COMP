@@ -35,10 +35,34 @@ namespace id
     inline constexpr const char* outputGain    = "outputGain";
     inline constexpr const char* mix           = "mix";
     inline constexpr const char* bypass        = "bypass";
+    // v0.2: H syllable-synchronous gain, I distance compensation, lookahead
+    inline constexpr const char* syllable            = "syllable";
+    inline constexpr const char* syllableTarget      = "syllableTarget";
+    inline constexpr const char* syllableMaxBoost    = "syllableMaxBoost";
+    inline constexpr const char* syllableMaxCut      = "syllableMaxCut";
+    inline constexpr const char* syllableSpeed       = "syllableSpeed";
+    inline constexpr const char* syllableSensitivity = "syllableSensitivity";
+    inline constexpr const char* syllableContext     = "syllableContext";
+    inline constexpr const char* syllableTolerance   = "syllableTolerance";
+    inline constexpr const char* distance            = "distance";
+    inline constexpr const char* distanceMaxGain     = "distanceMaxGain";
+    inline constexpr const char* distanceResponse    = "distanceResponse";
+    inline constexpr const char* distanceGuard       = "distanceGuard";
+    inline constexpr const char* proximityRestore    = "proximityRestore";
+    inline constexpr const char* lookahead           = "lookahead";
 } // namespace id
 
-/** Version of the saved state layout (stored as an attribute; used to migrate old sessions). */
-inline constexpr int kStateVersion = 1;
+/** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
+    2 (v0.2.0): adds the H / I / lookahead parameters and the learned distance reference. */
+inline constexpr int kStateVersion = 2;
+
+/** Lookahead choices (index -> milliseconds). Index 0 = Off (zero latency). */
+inline constexpr float kLookaheadMs[] = { 0.0f, 5.0f, 10.0f, 20.0f, 30.0f, 40.0f };
+inline constexpr int kNumLookaheadChoices = (int) std::size (kLookaheadMs);
+
+/** True for parameters that presets neither store nor apply: bypass, and the lookahead, which
+    sets the plugin latency (an engineering choice for the session, not part of a sound). */
+bool isExcludedFromPresets (const juce::String& parameterId);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -75,6 +99,20 @@ private:
     std::atomic<float>* outputGain {};
     std::atomic<float>* mix {};
     std::atomic<float>* bypass {};
+    std::atomic<float>* syllable {};
+    std::atomic<float>* syllableTarget {};
+    std::atomic<float>* syllableMaxBoost {};
+    std::atomic<float>* syllableMaxCut {};
+    std::atomic<float>* syllableSpeed {};
+    std::atomic<float>* syllableSensitivity {};
+    std::atomic<float>* syllableContext {};
+    std::atomic<float>* syllableTolerance {};
+    std::atomic<float>* distance {};
+    std::atomic<float>* distanceMaxGain {};
+    std::atomic<float>* distanceResponse {};
+    std::atomic<float>* distanceGuard {};
+    std::atomic<float>* proximityRestore {};
+    std::atomic<float>* lookahead {};
 };
 
 /** Writes the user-parameter values suggested by a mode (AvdaParameters) into the state, as

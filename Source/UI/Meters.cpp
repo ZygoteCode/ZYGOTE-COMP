@@ -109,7 +109,7 @@ DynamicsView::DynamicsView()
 {
     setTitle ("Dynamics view");
     setDescription ("Scrolling history of input and output level and of each gain contribution: "
-                    "leveler, peak control, sibilance, plosive and lift");
+                    "leveler, peak control, sibilance, plosive, lift, syllable gain and distance gain");
     setInterceptsMouseClicks (false, false);
 }
 
@@ -126,15 +126,17 @@ void DynamicsView::paint (juce::Graphics& g)
     drawPanel (g, full, 8.0f);
     auto r = full.reduced (10.0f, 8.0f);
     auto legend = r.removeFromTop (16.0f);
-    auto levelLane = r.removeFromTop (r.getHeight() * 0.62f);
-    r.removeFromTop (6.0f);
+    auto levelLane = r.removeFromTop (r.getHeight() * 0.52f);
+    r.removeFromTop (4.0f);
+    auto sylLane = r.removeFromTop (r.getHeight() * 0.36f); // H / I: bidirectional, +-12 dB
+    r.removeFromTop (4.0f);
     auto grLane = r;
 
     // Legend.
     struct Item { const char* text; juce::Colour c; };
     const Item items[] = { { "IN", colours::textMuted }, { "OUT", colours::textPrimary }, { "LEVELER", colours::leveler },
                            { "PEAK", colours::peak }, { "SIBILANCE", colours::sibilance }, { "PLOSIVE", colours::plosive },
-                           { "LIFT", colours::lift } };
+                           { "LIFT", colours::lift }, { "SYLLABLE", colours::syllable }, { "DISTANCE", colours::distance } };
     g.setFont (font (11.0f, true));
     float lx = legend.getX();
     for (const auto& it : items)
@@ -167,6 +169,16 @@ void DynamicsView::paint (juce::Graphics& g)
     }
     g.setColour (colours::textMuted);
     g.drawHorizontalLine ((int) grLane.getY(), grLane.getX(), grLane.getRight());
+
+    // Syllable / distance lane: zero line in the middle, boosts up, cuts down, +-12 dB.
+    const float sylZero = sylLane.getCentreY();
+    g.setColour (colours::panelEdge.withAlpha (0.7f));
+    for (float db : { -6.0f, 6.0f })
+        g.drawHorizontalLine ((int) juce::jmap (db, -12.0f, 12.0f, sylLane.getBottom(), sylLane.getY()), sylLane.getX(), sylLane.getRight());
+    g.setColour (colours::textMuted);
+    g.drawHorizontalLine ((int) sylZero, sylLane.getX(), sylLane.getRight());
+    g.drawText ("+6", juce::Rectangle<float> (sylLane.getRight() - 28.0f, juce::jmap (6.0f, -12.0f, 12.0f, sylLane.getBottom(), sylLane.getY()) - 12.0f, 28.0f, 11.0f), juce::Justification::centredRight);
+    g.drawText ("-6", juce::Rectangle<float> (sylLane.getRight() - 28.0f, juce::jmap (-6.0f, -12.0f, 12.0f, sylLane.getBottom(), sylLane.getY()) + 1.0f, 28.0f, 11.0f), juce::Justification::centredRight);
 
     if (count < 2)
         return;
@@ -218,6 +230,18 @@ void DynamicsView::paint (juce::Graphics& g)
             g.setColour (colours::lift.withAlpha (0.9f));
             g.fillRect (juce::Rectangle<float> (x, grLane.getY() - juce::jmin (6.0f, f.lift), colW, juce::jmin (6.0f, f.lift)));
         }
+
+        auto ySyl = [&] (float db) { return juce::jmap (juce::jlimit (-12.0f, 12.0f, db), -12.0f, 12.0f, sylLane.getBottom(), sylLane.getY()); };
+        g.setColour (colours::syllable.withAlpha (0.85f));
+        if (f.syllableBoost > 0.05f)
+            g.fillRect (juce::Rectangle<float> (x, ySyl (f.syllableBoost), colW, sylZero - ySyl (f.syllableBoost)));
+        if (f.syllableCut > 0.05f)
+            g.fillRect (juce::Rectangle<float> (x, sylZero, colW, ySyl (-f.syllableCut) - sylZero));
+        if (f.distanceGain > 0.05f)
+        {
+            g.setColour (colours::distance);
+            g.fillRect (juce::Rectangle<float> (x, ySyl (f.distanceGain) - 1.0f, colW, 2.0f));
+        }
     }
 }
 
@@ -231,7 +255,7 @@ EngineStatus::EngineStatus()
 void EngineStatus::setState (const State& s)
 {
     state = s;
-    const float targets[] = { s.voiceActive ? 1.0f : 0.0f, s.articulation, s.sibilance, s.plosive };
+    const float targets[] = { s.voiceActive ? 1.0f : 0.0f, s.articulation, s.sibilance, s.plosive, s.syllable, s.distance };
     for (std::size_t i = 0; i < glow.size(); ++i)
         glow[i] = juce::jmax (targets[i], glow[i] * 0.85f); // short visual decay so brief events stay visible
     setDescription (juce::String ("Voice ") + (s.voiceActive ? "active" : "pause") + ", phrase level "
@@ -246,12 +270,14 @@ void EngineStatus::paint (juce::Graphics& g)
     r = r.reduced (10.0f, 4.0f);
     struct Led { const char* name; juce::Colour c; };
     const Led leds[] = { { "VOICE", colours::lift }, { "ARTICULATION", colours::articulation },
-                         { "SIBILANCE", colours::sibilance }, { "PLOSIVE", colours::plosive } };
-    const float infoW = juce::jmin (420.0f, r.getWidth() * 0.5f);
+                         { "SIBILANCE", colours::sibilance }, { "PLOSIVE", colours::plosive },
+                         { "SYLLABLE", colours::syllable }, { "DISTANCE", colours::distance } };
+    constexpr int numLeds = (int) std::size (leds);
+    const float infoW = juce::jmin (380.0f, r.getWidth() * 0.42f);
     auto info = r.removeFromRight (infoW);
-    const float slot = r.getWidth() / 4.0f;
-    g.setFont (font (11.5f, true));
-    for (int i = 0; i < 4; ++i)
+    const float slot = r.getWidth() / (float) numLeds;
+    g.setFont (font (11.0f, true));
+    for (int i = 0; i < numLeds; ++i)
     {
         auto s = r.withX (r.getX() + slot * (float) i).withWidth (slot);
         const auto dot = juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ s.getX() + 8.0f, s.getCentreY() });
@@ -272,6 +298,10 @@ void EngineStatus::paint (juce::Graphics& g)
                         + "   FLOOR " + (state.floorDb > -109.0f ? juce::String (state.floorDb, 1) + " dB" : juce::String ("--"));
     if (state.autoGainOn)
         text << "   GAIN +" << juce::String (state.autoGainDb, 1) << " dB";
+    if (state.distanceOn)
+        text << "   DIST +" << juce::String (state.distanceGainDb, 1) << " dB" << (state.distancePinned ? " (LEARNED)" : "");
+    if (state.latencySamples > 0)
+        text << "   LATENCY " << juce::String (1000.0 * state.latencySamples / state.sampleRate, 1) << " ms";
     if (state.autoText.isNotEmpty())
         text = state.autoText + "   " + text;
     g.drawText (text, info, juce::Justification::centredRight);

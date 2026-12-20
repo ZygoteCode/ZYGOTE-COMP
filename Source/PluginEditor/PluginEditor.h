@@ -12,7 +12,8 @@ namespace zygote
 class ZygoteCompProcessor;
 
 /** ZYGOTE COMP editor: meters, dynamics view with separate AVDA contributions, engine status,
-    main controls and a collapsible advanced section. Reads meters lock-free at 50 Hz. */
+    main controls and a collapsible advanced section with three pages (dynamics, syllable,
+    distance). Reads meters lock-free at 50 Hz. */
 class ZygoteCompEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -26,9 +27,22 @@ public:
         that the offline UI snapshot tool can drive it deterministically). */
     void refreshFromProcessor();
 
+    enum class Page
+    {
+        Dynamics = 0,
+        Syllable,
+        Distance
+    };
+    /** Shows one page of the advanced section (public for the UI snapshot tool). */
+    void showPage (Page page);
+
 private:
     void timerCallback() override { refreshFromProcessor(); }
     void setAdvancedVisible (bool visible);
+    void updatePageVisibility();
+    void layoutDynamicsPage (juce::Rectangle<int> area);
+    void layoutSyllablePage (juce::Rectangle<int> area);
+    void layoutDistancePage (juce::Rectangle<int> area);
 
     ZygoteCompProcessor& processor;
     ui::ZygoteLookAndFeel lookAndFeel;
@@ -43,10 +57,23 @@ private:
     ui::DynamicsView dynamicsView;
     ui::EngineStatus engineStatus;
 
-    ui::Knob inputGain, outputGain, threshold, amount, attack, release, mix;
+    // Main row.
+    ui::Knob inputGain, outputGain, threshold, amount, attack, release, mix, syllable, distance;
+    // Dynamics page.
     ui::Knob ratio, knee, ceiling, articulation, sibilance, deEss, sibFreq, plosive, plosiveCut, plosiveFreq, memory, lift, hpf;
+    // Syllable page.
+    ui::Knob syllableTarget, syllableMaxBoost, syllableMaxCut, syllableTolerance, syllableSpeed, syllableSensitivity, syllableContext;
+    juce::Label syllableHint;
+    // Distance page.
+    ui::Knob distanceMaxGain, distanceResponse, distanceGuard, proximityRestore;
+    juce::TextButton learnButton { "LEARN CLOSE" }, releaseButton { "AUTO REFERENCE" };
+    juce::Label distanceStatus;
+    int learnMessageTicks = 0;
+    juce::String learnMessage;
+
     ui::Toggle bypass, autoGain;
     juce::TextButton advancedButton { "ADVANCED" };
+    juce::TextButton pageDynamics { "DYNAMICS" }, pageSyllable { "SYLLABLE" }, pageDistance { "DISTANCE" };
     juce::TextButton autoButton { "AUTO" }, recommendButton { "APPLY RECOMMENDED" };
     juce::Slider autoAmountSlider;
     juce::Label autoAmountLabel;
@@ -54,7 +81,11 @@ private:
     juce::Label characterLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> characterAttachment;
     ui::Knob drive;
+    juce::ComboBox lookaheadBox;
+    juce::Label lookaheadLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lookaheadAttachment;
     bool advancedVisible = true;
+    Page page = Page::Dynamics;
 
     juce::Rectangle<int> headerArea;
 

@@ -1,7 +1,7 @@
 // zygote_ui_snapshot - renders the plugin editor off-screen to a PNG after processing synthetic
 // vocal-like audio, so the interface can be reviewed without a host.
 //
-//   zygote_ui_snapshot <out.png> [width height]
+//   zygote_ui_snapshot <out.png> [width height [dynamics|syllable|distance]]
 
 #include "PluginEditor/PluginEditor.h"
 #include "PluginProcessor/PluginProcessor.h"
@@ -16,13 +16,20 @@ int main (int argc, char** argv)
         return 2;
     }
     const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
-    const int width = argc >= 4 ? std::atoi (argv[2]) : 1080;
-    const int height = argc >= 4 ? std::atoi (argv[3]) : 720;
+    const int width = argc >= 4 ? std::atoi (argv[2]) : 1120;
+    const int height = argc >= 4 ? std::atoi (argv[3]) : 740;
+    const juce::String pageName = argc >= 5 ? juce::String (argv[4]) : juce::String ("dynamics");
 
     juce::ScopedJuceInitialiser_GUI juceInit;
     zygote::ZygoteCompProcessor processor;
-    if (auto* t = processor.getValueTreeState().getParameter (zygote::params::id::threshold))
-        t->setValueNotifyingHost (t->convertTo0to1 (-34.0f));
+    auto set = [&processor] (const char* pid, float v) {
+        if (auto* p = processor.getValueTreeState().getParameter (pid))
+            p->setValueNotifyingHost (p->convertTo0to1 (v));
+    };
+    set (zygote::params::id::threshold, -34.0f);
+    set (zygote::params::id::syllable, 0.6f);
+    set (zygote::params::id::distance, 0.5f);
+    set (zygote::params::id::lookahead, 3.0f); // 20 ms
     const double fs = 48000.0;
     const int block = 480; // 10 ms
     processor.setPlayConfigDetails (2, 2, fs, block);
@@ -33,6 +40,10 @@ int main (int argc, char** argv)
     if (editor == nullptr)
         return 1;
     editor->setSize (width, height);
+    if (pageName == "syllable")
+        editor->showPage (zygote::ZygoteCompEditor::Page::Syllable);
+    else if (pageName == "distance")
+        editor->showPage (zygote::ZygoteCompEditor::Page::Distance);
 
     // ~6 s of syllables: vowels with varying level, a sibilant burst and a low pop now and then.
     juce::AudioBuffer<float> buffer (2, block);
@@ -44,7 +55,11 @@ int main (int argc, char** argv)
     {
         const double t0 = b * block / fs;
         const double syllable = std::fmod (t0, 0.25);
-        const double phraseGain = 0.25 * (1.0 + 0.6 * std::sin (t0 * 1.3));
+        // Phrase variation plus a strong/weak syllable alternation and, after 3 s, a talker who
+        // steps back from the microphone (-10 dB).
+        const double stress = (std::fmod (t0, 0.5) < 0.25) ? 1.0 : 0.45;
+        const double away = t0 > 3.0 ? 0.32 : 1.0;
+        const double phraseGain = 0.25 * (1.0 + 0.3 * std::sin (t0 * 1.3)) * stress * away;
         const bool inPause = std::fmod (t0, 2.0) > 1.6;
         for (int i = 0; i < block; ++i)
         {

@@ -14,7 +14,18 @@ ZygoteCompProcessor::ZygoteCompProcessor()
     bypassParameter = dynamic_cast<juce::AudioParameterBool*> (state.getParameter (params::id::bypass));
     jassert (bypassParameter != nullptr);
     avda.setParameters (reader.read());
-    startTimerHz (2);
+    startTimerHz (10);
+}
+
+void ZygoteCompProcessor::timerCallback()
+{
+    // The latency follows the lookahead parameter; the audio thread publishes the value the DSP
+    // runs with, and the host is told from the message thread.
+    const int latency = meters.latencySamples.load (std::memory_order_relaxed);
+    if (latency != getLatencySamples())
+        setLatencySamples (latency);
+    if (++timerTicks % 5 == 0) // AUTO adaptation at 2 Hz
+        autoController.update();
 }
 
 ZygoteCompProcessor::~ZygoteCompProcessor()
@@ -42,6 +53,7 @@ void ZygoteCompProcessor::prepareToPlay (double sampleRate, int maximumExpectedS
 {
     avda.setParameters (reader.read());
     avda.prepare (sampleRate, maximumExpectedSamplesPerBlock, juce::jmax (1, getTotalNumInputChannels()));
+    meters.latencySamples.store (avda.getLatencySamples(), std::memory_order_relaxed);
     setLatencySamples (avda.getLatencySamples());
 }
 
@@ -58,16 +70,46 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     if (statsResetRequested.exchange (false, std::memory_order_acq_rel))
         avda.resetVoiceStatistics(); // plain struct reset: no allocation, no lock
+    handleDistanceCommand();
 
     avda.setParameters (reader.read());
     avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), numSamples);
     publishMeters();
 }
 
-void ZygoteCompProcessor::processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&)
+void ZygoteCompProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
-    // Not used by hosts while getBypassParameter() is provided; the input already sits in the
-    // buffer and the processor has zero latency, so pass-through is exact.
+    // Hosts use the bypass parameter (getBypassParameter()); if one calls this anyway, the DSP
+    // still runs in bypass so that the reported latency (lookahead) stays valid: its bypass path
+    // is the input delayed by exactly that latency.
+    const int numIn = getTotalNumInputChannels();
+    for (int c = numIn; c < getTotalNumOutputChannels(); ++c)
+        buffer.clear (c, 0, buffer.getNumSamples());
+    auto p = reader.read();
+    p.bypass = true;
+    avda.setParameters (p);
+    avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), buffer.getNumSamples());
+    publishMeters();
+}
+
+void ZygoteCompProcessor::handleDistanceCommand() noexcept
+{
+    switch (distanceCommand.exchange (kDistanceNone, std::memory_order_acq_rel))
+    {
+        case kDistanceLearn:
+            distanceLearnResult.store (avda.learnDistanceReference() ? 1 : -1, std::memory_order_release);
+            break;
+        case kDistanceRelease:
+            avda.releaseDistanceReference();
+            break;
+        case kDistanceRestore:
+            avda.restoreDistanceReference (restoreLevel.load (std::memory_order_relaxed),
+                                           restoreTilt.load (std::memory_order_relaxed),
+                                           restoreDepth.load (std::memory_order_relaxed));
+            break;
+        default:
+            break;
+    }
 }
 
 void ZygoteCompProcessor::publishMeters() noexcept
@@ -90,6 +132,26 @@ void ZygoteCompProcessor::publishMeters() noexcept
     MeterState::raise (meters.confPlosive, t.confPlosiveMax);
     if (t.active)
         meters.activeSeen.store (true, relaxed);
+    MeterState::raise (meters.syllableBoost, juce::jmax (0.0f, t.syllableGainMaxDb));
+    MeterState::raise (meters.syllableCut, juce::jmax (0.0f, -t.syllableGainMinDb));
+    if (t.nucleus)
+        meters.nucleusSeen.store (true, relaxed);
+    if (t.syllablesFinished > 0)
+        meters.syllablesFinished.fetch_add (t.syllablesFinished, relaxed);
+    meters.syllableGainDb.store (t.syllableGainDb, relaxed);
+    meters.distanceGainDb.store (t.distanceGainDb, relaxed);
+    meters.distanceEffort.store (t.distanceEffort, relaxed);
+    meters.distanceDeficitDb.store (t.distanceDeficitDb, relaxed);
+    meters.distancePinned.store (t.distancePinned, relaxed);
+    meters.latencySamples.store (avda.getLatencySamples(), relaxed);
+    const auto& dc = avda.getDistanceCompensator();
+    if (dc.isPinned())
+    {
+        publishedLevel.store (dc.levelReferenceDb(), relaxed);
+        publishedTilt.store (dc.tiltReferenceDb(), relaxed);
+        publishedDepth.store (dc.depthReferenceDb(), relaxed);
+    }
+    publishedPinned.store (dc.isPinned(), std::memory_order_release);
     meters.inputRmsDb.store (t.inputRmsDb, relaxed);
     meters.outputRmsDb.store (t.outputRmsDb, relaxed);
     meters.totalGainDb.store (t.totalGainDb, relaxed);
@@ -112,19 +174,66 @@ presets::PresetManager& ZygoteCompProcessor::getPresetManager()
     return *presetManager;
 }
 
+namespace
+{
+    const juce::Identifier kDistanceReferenceType { "DistanceReference" };
+}
+
 void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto tree = state.copyState();
     tree.setProperty ("stateVersion", params::kStateVersion, nullptr);
+    tree.removeChild (tree.getChildWithName (kDistanceReferenceType), nullptr);
+
+    // A learned distance reference is part of the session (a restore may still be pending if no
+    // audio has run since the session was loaded).
+    const bool restorePending = distanceCommand.load (std::memory_order_acquire) == kDistanceRestore;
+    if (restorePending || publishedPinned.load (std::memory_order_acquire))
+    {
+        juce::ValueTree ref (kDistanceReferenceType);
+        ref.setProperty ("level", restorePending ? restoreLevel.load() : publishedLevel.load(), nullptr);
+        ref.setProperty ("tilt", restorePending ? restoreTilt.load() : publishedTilt.load(), nullptr);
+        ref.setProperty ("depth", restorePending ? restoreDepth.load() : publishedDepth.load(), nullptr);
+        tree.appendChild (ref, nullptr);
+    }
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (state.state.getType()))
-            state.replaceState (juce::ValueTree::fromXml (*xml)); // v1: no migration needed yet
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
+        return;
+
+    auto tree = juce::ValueTree::fromXml (*xml);
+    const auto ref = tree.getChildWithName (kDistanceReferenceType);
+    tree.removeChild (ref, nullptr);
+
+    juce::StringArray present;
+    for (const auto& child : tree)
+        present.add (child.getProperty ("id").toString());
+    state.replaceState (tree);
+
+    // Parameters the session does not contain (it was saved by an older version) start from
+    // their defaults. JUCE would otherwise keep whatever value this instance held, and a v0.1
+    // session must sound exactly as it was saved: every v0.2 engine defaults to off.
+    for (auto* p : getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
+            if (! present.contains (ranged->getParameterID()))
+                ranged->setValueNotifyingHost (ranged->getDefaultValue());
+
+    if (ref.isValid())
+    {
+        restoreLevel.store ((double) ref.getProperty ("level", 0.0));
+        restoreTilt.store ((double) ref.getProperty ("tilt", 0.0));
+        restoreDepth.store ((double) ref.getProperty ("depth", 0.0));
+        distanceCommand.store (kDistanceRestore, std::memory_order_release);
+    }
+    else
+    {
+        distanceCommand.store (kDistanceRelease, std::memory_order_release);
+    }
 }
 
 juce::AudioProcessorEditor* ZygoteCompProcessor::createEditor()

@@ -487,10 +487,17 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         //-- 2b. H syllable-synchronous gain, I distance compensation ------------------------
         // Both are gains composed in dB before the leveler (DSP_MATHEMATICS 11, 12): the leveler,
         // the peak engine and the safety limiter see the signal as these engines have shaped it.
-        const double voiced = smoothstep (lBodySyl - lHiSyl, -3.0, 3.0);
+        // Voicing proxy: the body band dominates the high band (not a fricative or a whisper) and is
+        // not dwarfed by the very-low band (not a pop: a pop leaks into the body band, but its
+        // energy sits below 100 Hz). The second test is lenient (S(.; -10, -4)) so that low voices
+        // with a strong fundamental still count as voiced.
+        const double voiced = smoothstep (lBodySyl - lHiSyl, -3.0, 3.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
         const double gSyl = syllableEngine.process ({ lBodySyl, lLoud, voiced, pm.floorDb, pm.active, pm.lowLevel, cP },
                                                     syllableConfig);
-        distanceEngine.process ({ pm.active, pm.lowLevel, voiced, pK, pBody, pHi, lBodySyl, pm.floorDb }, distanceConfig);
+        // The distance cues need clean vowels: a fricative over a vowel would read as a brighter voice.
+        const double clearlyVoiced = smoothstep (lBodySyl - lHiSyl, 3.0, 9.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
+        distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lHiSyl - lBodySyl, lBodySyl, pm.floorDb },
+                                distanceConfig);
         const double gDist = distanceEngine.gainDb();
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
         const double gPrePower = dbToPower (gPre);

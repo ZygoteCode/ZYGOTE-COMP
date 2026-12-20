@@ -12,6 +12,19 @@ namespace
     juce::String formatPercent (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
     juce::String formatMs (float v, int) { return v < 10.0f ? juce::String (v, 2) + " ms" : juce::String (v, 1) + " ms"; }
     juce::String formatRatio (float v, int) { return juce::String (v, v < 10.0f ? 2 : 1) + ":1"; }
+    juce::String formatSeconds (float v, int) { return juce::String (v, 2) + " s"; }
+    juce::String formatTarget (float v, int)
+    {
+        // Where the syllables meet: 0 % = the weak syllables' level, 100 % = the strong ones'.
+        const int pct = juce::roundToInt (v * 100.0f);
+        if (pct <= 2)
+            return "Weak";
+        if (pct >= 98)
+            return "Strong";
+        if (pct == 50)
+            return "Typical";
+        return juce::String (pct) + " %";
+    }
     juce::String formatHz (float v, int)
     {
         return v >= 1000.0f ? juce::String (v / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (v)) + " Hz";
@@ -25,13 +38,19 @@ namespace
     }
 
     void addFloat (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const char* pid, const char* name,
-                   NormalisableRange<float> range, float defaultValue, juce::String (*fmt) (float, int), const char* label)
+                   NormalisableRange<float> range, float defaultValue, juce::String (*fmt) (float, int), const char* label,
+                   int versionHint = 1)
     {
         layout.add (std::make_unique<juce::AudioParameterFloat> (
-            ParameterID { pid, 1 }, name, range, defaultValue,
+            ParameterID { pid, versionHint }, name, range, defaultValue,
             AudioParameterFloatAttributes().withLabel (label).withStringFromValueFunction (fmt)));
     }
 } // namespace
+
+bool isExcludedFromPresets (const juce::String& parameterId)
+{
+    return parameterId == id::bypass || parameterId == id::lookahead;
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
@@ -71,6 +90,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, id::outputGain, "Output Gain", NormalisableRange<float> (-24.0f, 24.0f, 0.01f), 0.0f, formatDb, "dB");
     addFloat (layout, id::mix, "Mix", NormalisableRange<float> (0.0f, 1.0f, 0.001f), 1.0f, formatPercent, "");
     layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::bypass, 1 }, "Bypass", false));
+
+    // v0.2 (version hint 2). Defaults keep every new engine off, so sessions and presets saved
+    // with v0.1 sound exactly as before.
+    addFloat (layout, id::syllable, "Syllable", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.syllable, formatPercent, "", 2);
+    addFloat (layout, id::syllableTarget, "Syllable Target", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.syllableTarget, formatTarget, "", 2);
+    addFloat (layout, id::syllableMaxBoost, "Syllable Max Boost", NormalisableRange<float> (0.0f, 12.0f, 0.1f), (float) d.syllableMaxBoostDb, formatDb, "dB", 2);
+    addFloat (layout, id::syllableMaxCut, "Syllable Max Cut", NormalisableRange<float> (0.0f, 12.0f, 0.1f), (float) d.syllableMaxCutDb, formatDb, "dB", 2);
+    addFloat (layout, id::syllableSpeed, "Syllable Speed", skewed (2.0f, 50.0f, 10.0f, 0.1f), (float) d.syllableSpeedMs, formatMs, "ms", 2);
+    addFloat (layout, id::syllableSensitivity, "Syllable Sensitivity", NormalisableRange<float> (2.0f, 12.0f, 0.1f), (float) d.syllableSensitivityDb, formatDb, "dB", 2);
+    layout.add (std::make_unique<juce::AudioParameterInt> (ParameterID { id::syllableContext, 2 }, "Syllable Context", 3, 25,
+                                                           d.syllableContext,
+                                                           juce::AudioParameterIntAttributes().withStringFromValueFunction (
+                                                               [] (int v, int) { return juce::String (v) + " syl"; })));
+    addFloat (layout, id::syllableTolerance, "Syllable Tolerance", NormalisableRange<float> (0.0f, 6.0f, 0.1f), (float) d.syllableToleranceDb, formatDb, "dB", 2);
+    addFloat (layout, id::distance, "Distance", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.distance, formatPercent, "", 2);
+    addFloat (layout, id::distanceMaxGain, "Distance Max Gain", NormalisableRange<float> (0.0f, 18.0f, 0.1f), (float) d.distanceMaxGainDb, formatDb, "dB", 2);
+    addFloat (layout, id::distanceResponse, "Distance Response", skewed (0.2f, 5.0f, 1.0f, 0.01f), (float) d.distanceResponseS, formatSeconds, "s", 2);
+    addFloat (layout, id::distanceGuard, "Effort Guard", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.distanceGuard, formatPercent, "", 2);
+    addFloat (layout, id::proximityRestore, "Proximity Restore", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.proximityRestore, formatPercent, "", 2);
+    juce::StringArray lookaheads;
+    for (float ms : kLookaheadMs)
+        lookaheads.add (ms <= 0.0f ? juce::String ("Off") : juce::String (juce::roundToInt (ms)) + " ms");
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::lookahead, 2 }, "Lookahead", lookaheads, 0));
     return layout;
 }
 
@@ -107,6 +149,20 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
     outputGain = get (id::outputGain);
     mix = get (id::mix);
     bypass = get (id::bypass);
+    syllable = get (id::syllable);
+    syllableTarget = get (id::syllableTarget);
+    syllableMaxBoost = get (id::syllableMaxBoost);
+    syllableMaxCut = get (id::syllableMaxCut);
+    syllableSpeed = get (id::syllableSpeed);
+    syllableSensitivity = get (id::syllableSensitivity);
+    syllableContext = get (id::syllableContext);
+    syllableTolerance = get (id::syllableTolerance);
+    distance = get (id::distance);
+    distanceMaxGain = get (id::distanceMaxGain);
+    distanceResponse = get (id::distanceResponse);
+    distanceGuard = get (id::distanceGuard);
+    proximityRestore = get (id::proximityRestore);
+    lookahead = get (id::lookahead);
 }
 
 dsp::AvdaParameters ParameterReader::read() const noexcept
@@ -137,6 +193,20 @@ dsp::AvdaParameters ParameterReader::read() const noexcept
     p.outputGainDb    = outputGain->load();
     p.mix             = mix->load();
     p.bypass          = bypass->load() >= 0.5f;
+    p.syllable              = syllable->load();
+    p.syllableTarget        = syllableTarget->load();
+    p.syllableMaxBoostDb    = syllableMaxBoost->load();
+    p.syllableMaxCutDb      = syllableMaxCut->load();
+    p.syllableSpeedMs       = syllableSpeed->load();
+    p.syllableSensitivityDb = syllableSensitivity->load();
+    p.syllableContext       = juce::roundToInt (syllableContext->load());
+    p.syllableToleranceDb   = syllableTolerance->load();
+    p.distance              = distance->load();
+    p.distanceMaxGainDb     = distanceMaxGain->load();
+    p.distanceResponseS     = distanceResponse->load();
+    p.distanceGuard         = distanceGuard->load();
+    p.proximityRestore      = proximityRestore->load();
+    p.lookaheadMs           = kLookaheadMs[juce::jlimit (0, kNumLookaheadChoices - 1, juce::roundToInt (lookahead->load()))];
     return p;
 }
 
@@ -160,6 +230,20 @@ void applyModeDefaults (juce::AudioProcessorValueTreeState& state, dsp::AvdaMode
     set (id::plosiveCut, d.plosiveCutDb);
     set (id::phraseMemory, d.phraseMemory);
     set (id::lift, d.liftDb);
+    // The lookahead (latency) is left as the user set it.
+    set (id::syllable, d.syllable);
+    set (id::syllableTarget, d.syllableTarget);
+    set (id::syllableMaxBoost, d.syllableMaxBoostDb);
+    set (id::syllableMaxCut, d.syllableMaxCutDb);
+    set (id::syllableSpeed, d.syllableSpeedMs);
+    set (id::syllableSensitivity, d.syllableSensitivityDb);
+    set (id::syllableContext, d.syllableContext);
+    set (id::syllableTolerance, d.syllableToleranceDb);
+    set (id::distance, d.distance);
+    set (id::distanceMaxGain, d.distanceMaxGainDb);
+    set (id::distanceResponse, d.distanceResponseS);
+    set (id::distanceGuard, d.distanceGuard);
+    set (id::proximityRestore, d.proximityRestore);
 }
 
 } // namespace zygote::params

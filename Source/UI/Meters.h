@@ -40,6 +40,8 @@ public:
     {
         float inDb = -120.0f, outDb = -120.0f;
         float grLeveler = 0.0f, grPeak = 0.0f, grSibilance = 0.0f, grPlosive = 0.0f, lift = 0.0f;
+        float syllableBoost = 0.0f, syllableCut = 0.0f; // H, both >= 0
+        float distanceGain = 0.0f;                     // I, >= 0
     };
 
     DynamicsView();
@@ -60,8 +62,13 @@ public:
     {
         bool voiceActive = false;
         float articulation = 0.0f, sibilance = 0.0f, plosive = 0.0f;
+        float syllable = 0.0f;   // 1 on a syllable nucleus or a finished syllable
+        float distance = 0.0f;   // 0..1, distance gain relative to 6 dB
         float phraseLevelDb = -120.0f, floorDb = -120.0f, autoGainDb = 0.0f;
-        bool autoGainOn = false;
+        float distanceGainDb = 0.0f;
+        bool autoGainOn = false, distanceOn = false, distancePinned = false;
+        int latencySamples = 0;
+        double sampleRate = 48000.0;
         juce::String autoText;
     };
 
@@ -71,7 +78,7 @@ public:
 
 private:
     State state;
-    std::array<float, 4> glow {};
+    std::array<float, 6> glow {};
 };
 
 } // namespace zygote::ui

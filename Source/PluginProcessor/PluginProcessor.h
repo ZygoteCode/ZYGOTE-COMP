@@ -21,11 +21,16 @@ struct MeterState
     std::atomic<float> inputPeak[2] {}, outputPeak[2] {};
     std::atomic<float> grLeveler {}, grPeak {}, grBroadband {}, grSibilance {}, grPlosive {}, lift {};
     std::atomic<float> confArticulation {}, confSibilance {}, confPlosive {};
-    std::atomic<bool> activeSeen { false };
+    std::atomic<float> syllableBoost {}, syllableCut {};   // H: largest boost / cut (both >= 0)
+    std::atomic<bool> activeSeen { false }, nucleusSeen { false };
+    std::atomic<int> syllablesFinished { 0 };             // running count (the GUI diffs it)
     // latest values
     std::atomic<float> inputRmsDb { -120.0f }, outputRmsDb { -120.0f };
     std::atomic<float> totalGainDb {}, floorDb { -120.0f }, phraseLevelDb { -120.0f }, autoGainDb {};
+    std::atomic<float> syllableGainDb {}, distanceGainDb {}, distanceEffort {}, distanceDeficitDb {};
+    std::atomic<bool> distancePinned { false };
     std::atomic<int> numChannels { 2 };
+    std::atomic<int> latencySamples { 0 };
 
     static void raise (std::atomic<float>& a, float v) noexcept
     {
@@ -86,13 +91,26 @@ public:
     /** Any thread: the audio thread clears the statistics at the start of its next block. */
     void requestVoiceStatisticsReset() noexcept { statsResetRequested.store (true, std::memory_order_release); }
 
+    /** Distance compensation reference (any thread; carried out by the audio thread at the start
+        of its next block). Learn pins the close reference to the voice as it sounds now. */
+    void requestDistanceLearn() noexcept { distanceCommand.store (kDistanceLearn, std::memory_order_release); }
+    void requestDistanceRelease() noexcept { distanceCommand.store (kDistanceRelease, std::memory_order_release); }
+    /** Result of the last learn request: 1 learned, -1 not enough voice yet, 0 none pending. */
+    int takeDistanceLearnResult() noexcept { return distanceLearnResult.exchange (0, std::memory_order_acq_rel); }
+
+    /** Current plugin latency as reported to the host (samples). */
+    int getReportedLatency() const noexcept { return getLatencySamples(); }
+
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
 private:
     juce::AudioProcessorEditor* createEditor() override;
     void publishMeters() noexcept;
-    void timerCallback() override { autoController.update(); }
+    void handleDistanceCommand() noexcept;
+    void timerCallback() override;
+
+    static constexpr int kDistanceNone = 0, kDistanceLearn = 1, kDistanceRelease = 2, kDistanceRestore = 3;
 
     juce::AudioProcessorValueTreeState state;
     params::ParameterReader reader;
@@ -102,6 +120,15 @@ private:
     std::unique_ptr<presets::PresetManager> presetManager;
     AutoController autoController { *this };
     std::atomic<bool> statsResetRequested { false };
+    int timerTicks = 0;
+
+    // Learned distance reference: commands to the audio thread, the values it publishes (for
+    // saving) and the values to restore from a loaded session.
+    std::atomic<int> distanceCommand { kDistanceNone };
+    std::atomic<int> distanceLearnResult { 0 };
+    std::atomic<bool> publishedPinned { false };
+    std::atomic<double> publishedLevel { 0.0 }, publishedTilt { 0.0 }, publishedDepth { 0.0 };
+    std::atomic<double> restoreLevel { 0.0 }, restoreTilt { 0.0 }, restoreDepth { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteCompProcessor)
 };
