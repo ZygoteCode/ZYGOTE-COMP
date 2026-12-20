@@ -28,7 +28,9 @@ COMMON = {"threshold": -24.0, "sibilanceFreq": 6000.0, "plosiveFreq": 150.0, "si
           # v0.2 engine defaults (mirror of dsp::AvdaParameters)
           "syllable": 0.0, "syllableTarget": 0.5, "syllableMaxBoost": 6.0, "syllableMaxCut": 6.0, "syllableSpeed": 10.0,
           "syllableSensitivity": 4.0, "syllableContext": 9, "syllableTolerance": 1.0,
-          "distance": 0.0, "distanceMaxGain": 12.0, "distanceResponse": 1.0, "distanceGuard": 0.75, "proximityRestore": 0.0}
+          "distance": 0.0, "distanceMaxGain": 12.0, "distanceResponse": 1.0, "distanceGuard": 0.75, "proximityRestore": 0.0,
+          # v0.3 stage defaults (the true-peak switch sets latency and is never stored in presets)
+          "breath": 0.0, "room": 0.0, "loudnessTarget": "Off", "truePeakCeiling": -1.0}
 MODES = {  # mirror of dsp::modeDefaults
     "Natural":     dict(amount=0.8, ratio=2.0, knee=10.0, attack=12.0, release=180.0, peakCeiling=18.0, articulation=0.8, sibilance=0.8, deEss=0.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.7, lift=0.0),
     "Studio":      dict(amount=1.0, ratio=3.0, knee=8.0, attack=8.0, release=120.0, peakCeiling=14.0, articulation=0.6, sibilance=0.7, deEss=2.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.6, lift=0.0),

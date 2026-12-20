@@ -297,6 +297,8 @@ public:
     [[nodiscard]] double depthDb() const noexcept { return depth; }
     [[nodiscard]] double levelReferenceDb() const noexcept { return levelMedRef; }
     [[nodiscard]] double slowLevelDb() const noexcept { return levelSlow; }
+    /** True once the vowel-nucleus level has been measured (0.25 s of nuclei). */
+    [[nodiscard]] bool hasSlowLevel() const noexcept { return slowSeconds >= kSlowWarmupS; }
     [[nodiscard]] double slowLevelReferenceDb() const noexcept { return levelSlowRef; }
     [[nodiscard]] double tiltReferenceDb() const noexcept { return tiltRef; }
     [[nodiscard]] double depthReferenceDb() const noexcept { return depthRef; }

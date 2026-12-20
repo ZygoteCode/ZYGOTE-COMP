@@ -50,18 +50,26 @@ namespace id
     inline constexpr const char* distanceGuard       = "distanceGuard";
     inline constexpr const char* proximityRestore    = "proximityRestore";
     inline constexpr const char* lookahead           = "lookahead";
+    // v0.3: breath control, room (late-reverberation) reduction, delivery loudness and true peak
+    inline constexpr const char* breath              = "breath";
+    inline constexpr const char* room                = "room";
+    inline constexpr const char* loudnessTarget      = "loudnessTarget";
+    inline constexpr const char* truePeak            = "truePeak";
+    inline constexpr const char* truePeakCeiling     = "truePeakCeiling";
 } // namespace id
 
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
-    2 (v0.2.0): adds the H / I / lookahead parameters and the learned distance reference. */
-inline constexpr int kStateVersion = 2;
+    2 (v0.2.0): adds the H / I / lookahead parameters and the learned distance reference.
+    3 (v0.3.0): adds breath, room, loudness target, true peak and true-peak ceiling. */
+inline constexpr int kStateVersion = 3;
 
 /** Lookahead choices (index -> milliseconds). Index 0 = Off (zero latency). */
 inline constexpr float kLookaheadMs[] = { 0.0f, 5.0f, 10.0f, 20.0f, 30.0f, 40.0f };
 inline constexpr int kNumLookaheadChoices = (int) std::size (kLookaheadMs);
 
-/** True for parameters that presets neither store nor apply: bypass, and the lookahead, which
-    sets the plugin latency (an engineering choice for the session, not part of a sound). */
+/** True for parameters that presets neither store nor apply: bypass, and the lookahead and the
+    true-peak switch, which set the plugin latency (engineering choices for the session, not part
+    of a sound). */
 bool isExcludedFromPresets (const juce::String& parameterId);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -113,6 +121,11 @@ private:
     std::atomic<float>* distanceGuard {};
     std::atomic<float>* proximityRestore {};
     std::atomic<float>* lookahead {};
+    std::atomic<float>* breath {};
+    std::atomic<float>* room {};
+    std::atomic<float>* loudnessTarget {};
+    std::atomic<float>* truePeak {};
+    std::atomic<float>* truePeakCeiling {};
 };
 
 /** Writes the user-parameter values suggested by a mode (AvdaParameters) into the state, as

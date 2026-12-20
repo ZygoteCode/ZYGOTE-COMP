@@ -22,6 +22,12 @@ enum class AvdaMode : std::uint8_t
 
 inline constexpr int kNumModes = static_cast<int> (AvdaMode::Count);
 
+/** Delivery loudness targets (index -> LUFS, BS.1770 integrated loudness); index 0 = off.
+    -23: EBU R128 broadcast; -19: mono podcast file (AES TD1004, plays like -16 in stereo);
+    -16: podcast; -14: streaming platforms. */
+inline constexpr double kLoudnessTargetLufs[] = { 0.0, -23.0, -19.0, -16.0, -14.0 };
+inline constexpr int kNumLoudnessTargets = 5;
+
 const char* modeName (AvdaMode mode) noexcept;
 
 /** User-facing parameters in natural units. Always honoured exactly, in every mode. */
@@ -67,6 +73,13 @@ struct AvdaParameters
     double distanceResponseS   = 1.0;     // 0.2..5
     double distanceGuard       = 0.75;    // 0..1, protection of deliberate vocal-effort changes
     double proximityRestore    = 0.0;     // 0..1, low-frequency restoration per dB of distance gain
+
+    // v0.3 (DSP_MATHEMATICS sections 14-16). Every stage off by default.
+    double breathDb            = 0.0;     // 0..20, maximum attenuation of breaths
+    double room                = 0.0;     // 0..1, late-reverberation reduction (needs >= 20 ms lookahead)
+    int    loudnessTarget      = 0;       // index into kLoudnessTargetLufs; 0 = off
+    bool   truePeak            = false;   // oversampled true-peak ceiling (adds latency)
+    double truePeakCeilingDb   = -1.0;    // -9..0 dBTP
 
     // Optional lookahead (DSP_MATHEMATICS section 13): 0 = zero latency (default).
     double lookaheadMs         = 0.0;     // 0..40

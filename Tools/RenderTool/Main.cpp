@@ -145,7 +145,8 @@ bool configureAvda (const Options& o, dsp::AvdaParameters& p, double& frozenGr, 
         { "syllableTolerance", &p.syllableToleranceDb }, { "distance", &p.distance },
         { "distanceMaxGain", &p.distanceMaxGainDb }, { "distanceResponse", &p.distanceResponseS },
         { "distanceGuard", &p.distanceGuard }, { "proximity", &p.proximityRestore },
-        { "lookahead", &p.lookaheadMs } };
+        { "lookahead", &p.lookaheadMs }, { "breath", &p.breathDb }, { "room", &p.room },
+        { "truePeakCeiling", &p.truePeakCeilingDb } };
     for (const auto& [k, v] : o.sets)
     {
         if (k == "defaults")
@@ -173,6 +174,8 @@ bool configureAvda (const Options& o, dsp::AvdaParameters& p, double& frozenGr, 
         if (k == "drive") { p.drive = std::strtod (v.c_str(), nullptr); continue; }
         if (k == "bypass") { p.bypass = std::atoi (v.c_str()) != 0; continue; }
         if (k == "syllableContext") { p.syllableContext = std::atoi (v.c_str()); continue; }
+        if (k == "loudnessTarget") { p.loudnessTarget = std::atoi (v.c_str()); continue; }
+        if (k == "truePeak") { p.truePeak = std::atoi (v.c_str()) != 0; continue; }
         const auto f = fields.find (k);
         if (f == fields.end()) { error = "unknown AVDA setting " + k; return false; }
         *f->second = std::strtod (v.c_str(), nullptr);
@@ -197,7 +200,9 @@ std::string avdaJson (const dsp::AvdaParameters& p, double frozenGr)
       << ",\"syllableContext\":" << p.syllableContext << ",\"syllableTolerance\":" << p.syllableToleranceDb
       << ",\"distance\":" << p.distance << ",\"distanceMaxGain\":" << p.distanceMaxGainDb
       << ",\"distanceResponse\":" << p.distanceResponseS << ",\"distanceGuard\":" << p.distanceGuard
-      << ",\"proximity\":" << p.proximityRestore << ",\"lookahead\":" << p.lookaheadMs << "}";
+      << ",\"proximity\":" << p.proximityRestore << ",\"lookahead\":" << p.lookaheadMs
+      << ",\"breath\":" << p.breathDb << ",\"room\":" << p.room << ",\"loudnessTarget\":" << p.loudnessTarget
+      << ",\"truePeak\":" << (p.truePeak ? 1 : 0) << ",\"truePeakCeiling\":" << p.truePeakCeilingDb << "}";
     return j.str();
 }
 

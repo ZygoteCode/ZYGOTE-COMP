@@ -14,6 +14,7 @@
     "articulation": 0.6,
     "attack": 10.0,
     "autoGain": false,
+    "breath": 0.0,
     "character": "Off",
     "deEss": 3.0,
     "distance": 0.0,
@@ -24,6 +25,7 @@
     "inputGain": 4.0,
     "knee": 10.0,
     "lift": 6.0,
+    "loudnessTarget": "Off",
     "mix": 1.0,
     "mode": "Intimate",
     "outputGain": 3.0,
@@ -35,6 +37,7 @@
     "proximityRestore": 0.0,
     "ratio": 2.5,
     "release": 160.0,
+    "room": 0.0,
     "sibilance": 0.8,
     "sibilanceFreq": 6000.0,
     "sidechainHpf": 80.0,
@@ -46,6 +49,7 @@
     "syllableSpeed": 10.0,
     "syllableTarget": 0.6,
     "syllableTolerance": 1.0,
-    "threshold": -36.0
+    "threshold": -36.0,
+    "truePeakCeiling": -1.0
   }
 }

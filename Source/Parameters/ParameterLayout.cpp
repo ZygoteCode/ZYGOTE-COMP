@@ -13,6 +13,8 @@ namespace
     juce::String formatMs (float v, int) { return v < 10.0f ? juce::String (v, 2) + " ms" : juce::String (v, 1) + " ms"; }
     juce::String formatRatio (float v, int) { return juce::String (v, v < 10.0f ? 2 : 1) + ":1"; }
     juce::String formatSeconds (float v, int) { return juce::String (v, 2) + " s"; }
+    juce::String formatCut (float v, int) { return v < 0.05f ? juce::String ("Off") : "-" + juce::String (v, 1) + " dB"; }
+    juce::String formatDbtp (float v, int) { return juce::String (v, 1) + " dBTP"; }
     juce::String formatTarget (float v, int)
     {
         // Where the syllables meet: 0 % = the weak syllables' level, 100 % = the strong ones'.
@@ -49,7 +51,7 @@ namespace
 
 bool isExcludedFromPresets (const juce::String& parameterId)
 {
-    return parameterId == id::bypass || parameterId == id::lookahead;
+    return parameterId == id::bypass || parameterId == id::lookahead || parameterId == id::truePeak;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
@@ -113,6 +115,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     for (float ms : kLookaheadMs)
         lookaheads.add (ms <= 0.0f ? juce::String ("Off") : juce::String (juce::roundToInt (ms)) + " ms");
     layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::lookahead, 2 }, "Lookahead", lookaheads, 0));
+
+    // v0.3 (version hint 3): every new stage starts off, so earlier sessions and presets sound as saved.
+    addFloat (layout, id::breath, "Breath", NormalisableRange<float> (0.0f, 20.0f, 0.1f), (float) d.breathDb, formatCut, "dB", 3);
+    addFloat (layout, id::room, "Room Reduction", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.room, formatPercent, "", 3);
+    juce::StringArray targets { "Off" };
+    for (int t = 1; t < dsp::kNumLoudnessTargets; ++t)
+        targets.add (juce::String (juce::roundToInt (dsp::kLoudnessTargetLufs[t])) + " LUFS");
+    layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::loudnessTarget, 3 }, "Loudness Target", targets, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::truePeak, 3 }, "True Peak", false));
+    addFloat (layout, id::truePeakCeiling, "True Peak Ceiling", NormalisableRange<float> (-9.0f, 0.0f, 0.1f), -1.0f, formatDbtp, "dBTP", 3);
     return layout;
 }
 
@@ -163,6 +175,11 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
     distanceGuard = get (id::distanceGuard);
     proximityRestore = get (id::proximityRestore);
     lookahead = get (id::lookahead);
+    breath = get (id::breath);
+    room = get (id::room);
+    loudnessTarget = get (id::loudnessTarget);
+    truePeak = get (id::truePeak);
+    truePeakCeiling = get (id::truePeakCeiling);
 }
 
 dsp::AvdaParameters ParameterReader::read() const noexcept
@@ -207,6 +224,11 @@ dsp::AvdaParameters ParameterReader::read() const noexcept
     p.distanceGuard         = distanceGuard->load();
     p.proximityRestore      = proximityRestore->load();
     p.lookaheadMs           = kLookaheadMs[juce::jlimit (0, kNumLookaheadChoices - 1, juce::roundToInt (lookahead->load()))];
+    p.breathDb              = breath->load();
+    p.room                  = room->load();
+    p.loudnessTarget        = juce::jlimit (0, dsp::kNumLoudnessTargets - 1, juce::roundToInt (loudnessTarget->load()));
+    p.truePeak              = truePeak->load() >= 0.5f;
+    p.truePeakCeilingDb     = truePeakCeiling->load();
     return p;
 }
 
@@ -244,6 +266,9 @@ void applyModeDefaults (juce::AudioProcessorValueTreeState& state, dsp::AvdaMode
     set (id::distanceResponse, d.distanceResponseS);
     set (id::distanceGuard, d.distanceGuard);
     set (id::proximityRestore, d.proximityRestore);
+    set (id::breath, d.breathDb);
+    set (id::room, d.room);
+    // Loudness target and true peak are delivery settings: left as the user set them.
 }
 
 } // namespace zygote::params

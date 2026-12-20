@@ -6,6 +6,7 @@
 #include "DSP/AVDA/LevelingEngine.h"
 #include "DSP/AVDA/PhraseMemory.h"
 #include "DSP/AVDA/SyllableLeveler.h"
+#include "DSP/AVDA/BreathControl.h"
 #include "DSP/AVDA/VoiceAnalyzer.h"
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Meters/Telemetry.h"
@@ -162,6 +163,7 @@ private:
     DistanceCompensator::Config distanceConfig {};
     OnePole eBodySyl, eHiSyl;   // 15 ms vocalic / HF envelopes for nucleus detection
     PitchTracker pitchTracker;  // YIN F0 and periodicity (effort cue of the distance engine)
+    BreathControl breathEngine; // breath attenuation demand (DSP_MATHEMATICS 14)
     OnePole eLoudness;          // 10 ms K-weighted short-term loudness proxy
     double appliedToneDb = 0.0;
 
@@ -169,7 +171,7 @@ private:
     // shaping of every reduction demand so that it is in place when the event reaches the output.
     int maxLookahead = 0, lookahead = 0, lookaheadFrom = 0;
     double lookaheadFade = 1.0, lookaheadFadeStep = 0.0;
-    HoldAverage holdBroadband, holdSibilance, holdPlosive;
+    HoldAverage holdBroadband, holdSibilance, holdPlosive, holdBreath;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;

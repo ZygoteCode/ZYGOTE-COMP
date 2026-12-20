@@ -34,6 +34,8 @@ enum TelemetryColumn : int
     kTelF0,              // Hz, YIN fundamental frequency (held between 10 ms analyses)
     kTelPeriodicity,     // 0..1, YIN periodicity
     kTelDistancePitchDrop,// semitones, pitch reference minus pitch (positive = lower than the reference)
+    kTelBreath,          // 0..1, breath confidence
+    kTelGrBreath,        // dB, breath attenuation applied to the audio (after the global Amount)
     kTelNumColumns
 };
 
@@ -42,7 +44,7 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
-    "distance_tilt", "f0", "periodicity", "distance_pitch_drop"
+    "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "breath", "gr_breath"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */
@@ -77,6 +79,10 @@ struct BlockTelemetry
     float distanceEffort    = 0.0f;   // last sample
     float distanceDeficitDb = 0.0f;   // last sample
     bool  distancePinned    = false;
+
+    // v0.3
+    float grBreathMax       = 0.0f;   // dB, block maximum of the breath attenuation
+    float breathConfidence  = 0.0f;   // last sample
 };
 
 } // namespace zygote::dsp

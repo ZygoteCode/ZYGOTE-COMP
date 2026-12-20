@@ -67,6 +67,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     syllableEngine.prepare (fs);
     distanceEngine.prepare (fs);
     pitchTracker.prepare (fs);
+    breathEngine.prepare (fs);
     for (auto& cs : character)
         cs.prepare (fs);
 
@@ -82,6 +83,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     holdBroadband.prepare (maxLookahead);
     holdSibilance.prepare (maxLookahead);
     holdPlosive.prepare (maxLookahead);
+    holdBreath.prepare (maxLookahead);
     lookaheadFadeStep = 1.0 / (kLookaheadFadeS * fs);
     lookahead = lookaheadFrom = 0;
     lookaheadFade = 1.0;
@@ -107,6 +109,7 @@ void AvdaProcessor::setLookaheadSamples (int samples) noexcept
     holdBroadband.setWindow (d);
     holdSibilance.setWindow (d);
     holdPlosive.setWindow (d);
+    holdBreath.setWindow (d);
 }
 
 double AvdaProcessor::readDelayed (const DelayLine& line) const noexcept
@@ -142,9 +145,11 @@ void AvdaProcessor::reset() noexcept
     syllableEngine.reset();
     distanceEngine.reset(); // keeps a pinned (learned) reference
     pitchTracker.reset();
+    breathEngine.reset();
     holdBroadband.reset();
     holdSibilance.reset();
     holdPlosive.reset();
+    holdBreath.reset();
     lookaheadFrom = lookahead;
     lookaheadFade = 1.0;
     for (auto& cs : character)
@@ -215,6 +220,11 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
     target.distanceGuard         = clamp01 (p.distanceGuard);
     target.proximityRestore      = clamp01 (p.proximityRestore);
     target.lookaheadMs           = std::clamp (p.lookaheadMs, 0.0, kMaxLookaheadMs);
+    target.breathDb              = std::clamp (p.breathDb, 0.0, 24.0);
+    target.room                  = clamp01 (p.room);
+    target.loudnessTarget        = std::clamp (p.loudnessTarget, 0, kNumLoudnessTargets - 1);
+    target.truePeak              = p.truePeak;
+    target.truePeakCeilingDb     = std::clamp (p.truePeakCeilingDb, -20.0, 0.0);
 
     syllableConfig.amount           = target.syllable;
     syllableConfig.target           = target.syllableTarget;
@@ -506,6 +516,12 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                                 distanceConfig);
         const double gDist = distanceEngine.gainDb();
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
+
+        //-- 2c. breath control (DSP_MATHEMATICS 14): an attenuation applied after the leveler,
+        // which holds its gain in low-level passages anyway.
+        const double breathDemandDb = breathEngine.process ({ distanceEngine.hasSlowLevel(), lSt, distanceEngine.slowLevelDb(), pm.floorDb,
+                                                              pitchTracker.periodicity(), lBody, lHiF, cP },
+                                                            target.breathDb);
         const double gPrePower = dbToPower (gPre);
         if (syllableEngine.syllableFinished())
             ++syllablesFinished;
@@ -583,8 +599,9 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         //-- 6. coordination -------------------------------------------------------------------
         double grBroadband = softBudget (grLev + grPk, kBudgetDb, kBudgetKneeDb);
         double grAudio = holdBroadband.process (grBroadband);
+        const double breathAudioDb = holdBreath.process (frozenGrDb >= 0.0 ? 0.0 : breathDemandDb);
         double liftNow = lift;
-        double gainDb = a * (gPre + liftNow - grAudio);
+        double gainDb = a * (gPre + liftNow - grAudio - breathAudioDb);
         if (frozenGrDb >= 0.0)
         {
             grBroadband = grAudio = frozenGrDb;
@@ -697,6 +714,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelPeriodicity]      = (float) pitchTracker.periodicity();
             const double pitchRef = distanceEngine.pitchReferenceSemitones();
             r[kTelDistancePitchDrop] = std::isfinite (pitchRef) ? (float) (pitchRef - distanceEngine.pitchSemitones()) : 0.0f;
+            r[kTelBreath]           = (float) breathEngine.confidence();
+            r[kTelGrBreath]         = (float) (frozenGrDb >= 0.0 ? 0.0 : a * breathAudioDb);
         }
 
         block.grLevelerMax        = std::max (block.grLevelerMax, (float) grLev);
@@ -704,6 +723,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         block.grBroadbandMax      = std::max (block.grBroadbandMax, (float) grAudio);
         block.grSibilanceMax      = std::max (block.grSibilanceMax, (float) (a * sibCutAudioDb));
         block.grPlosiveMax        = std::max (block.grPlosiveMax, (float) (a * loCutAudioDb));
+        block.grBreathMax         = std::max (block.grBreathMax, (float) (a * breathAudioDb));
         block.confArticulationMax = std::max (block.confArticulationMax, (float) cA);
         block.confSibilanceMax    = std::max (block.confSibilanceMax, (float) cS);
         block.confPlosiveMax      = std::max (block.confPlosiveMax, (float) cP);
@@ -730,6 +750,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.distanceEffort    = (float) distanceEngine.effort();
     block.distanceDeficitDb = (float) distanceEngine.deficitDb();
     block.distancePinned    = distanceEngine.isPinned();
+    block.breathConfidence  = (float) breathEngine.confidence();
 }
 
 } // namespace zygote::dsp

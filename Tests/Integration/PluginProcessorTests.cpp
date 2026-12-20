@@ -89,9 +89,9 @@ TEST_CASE ("All parameters exist with stable IDs", "[plugin][parameters]")
                              autoGain, character, drive, inputGain, outputGain, mix, bypass,
                              syllable, syllableTarget, syllableMaxBoost, syllableMaxCut, syllableSpeed, syllableSensitivity,
                              syllableContext, syllableTolerance, distance, distanceMaxGain, distanceResponse, distanceGuard,
-                             proximityRestore, lookahead })
+                             proximityRestore, lookahead, breath, room, loudnessTarget, truePeak, truePeakCeiling })
         REQUIRE (p.getValueTreeState().getParameter (pid) != nullptr);
-    REQUIRE (p.getParameters().size() == 39);
+    REQUIRE (p.getParameters().size() == 44);
     REQUIRE (p.getBypassParameter() == p.getValueTreeState().getParameter (bypass));
 }
 
@@ -207,7 +207,8 @@ TEST_CASE ("Sessions saved before v0.2 load with every new engine off", "[plugin
     for (int i = tree.getNumChildren(); --i >= 0;)
     {
         const auto id = tree.getChild (i).getProperty ("id").toString();
-        if (id.startsWith ("syllable") || id.startsWith ("distance") || id == "proximityRestore" || id == "lookahead")
+        if (id.startsWith ("syllable") || id.startsWith ("distance") || id == "proximityRestore" || id == "lookahead"
+            || id == "breath" || id == "room" || id == "loudnessTarget" || id.startsWith ("truePeak"))
             tree.removeChild (i, nullptr);
     }
     juce::MemoryBlock v1;
@@ -217,6 +218,10 @@ TEST_CASE ("Sessions saved before v0.2 load with every new engine off", "[plugin
     setParam (b, zygote::params::id::syllable, 0.8f);
     setParam (b, zygote::params::id::distance, 0.7f);
     setParam (b, zygote::params::id::lookahead, 3.0f);
+    setParam (b, zygote::params::id::breath, 12.0f);
+    setParam (b, zygote::params::id::room, 0.5f);
+    setParam (b, zygote::params::id::loudnessTarget, 3.0f);
+    setParam (b, zygote::params::id::truePeak, 1.0f);
     b.setStateInformation (v1.getData(), (int) v1.getSize());
     auto value = [&b] (const char* pid) {
         auto* p = b.getValueTreeState().getParameter (pid);
@@ -225,6 +230,11 @@ TEST_CASE ("Sessions saved before v0.2 load with every new engine off", "[plugin
     CHECK (value (zygote::params::id::syllable) == 0.0f);
     CHECK (value (zygote::params::id::distance) == 0.0f);
     CHECK (value (zygote::params::id::lookahead) == 0.0f);
+    CHECK (value (zygote::params::id::breath) == 0.0f);
+    CHECK (value (zygote::params::id::room) == 0.0f);
+    CHECK (value (zygote::params::id::loudnessTarget) == 0.0f);
+    CHECK (value (zygote::params::id::truePeak) == 0.0f);
+    CHECK_THAT (value (zygote::params::id::truePeakCeiling), Catch::Matchers::WithinAbs (-1.0, 0.01));
     CHECK_THAT (value (zygote::params::id::outputGain), Catch::Matchers::WithinAbs (-3.0, 0.01));
 }
 
