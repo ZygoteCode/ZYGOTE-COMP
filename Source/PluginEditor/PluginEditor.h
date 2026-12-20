@@ -31,7 +31,8 @@ public:
     {
         Dynamics = 0,
         Syllable,
-        Distance
+        Distance,
+        Delivery
     };
     /** Shows one page of the advanced section (public for the UI snapshot tool). */
     void showPage (Page page);
@@ -43,6 +44,7 @@ private:
     void layoutDynamicsPage (juce::Rectangle<int> area);
     void layoutSyllablePage (juce::Rectangle<int> area);
     void layoutDistancePage (juce::Rectangle<int> area);
+    void layoutDeliveryPage (juce::Rectangle<int> area);
 
     ZygoteCompProcessor& processor;
     ui::ZygoteLookAndFeel lookAndFeel;
@@ -60,12 +62,12 @@ private:
     // Main row.
     ui::Knob inputGain, outputGain, threshold, amount, attack, release, mix, syllable, distance;
     // Dynamics page.
-    ui::Knob ratio, knee, ceiling, articulation, sibilance, deEss, sibFreq, plosive, plosiveCut, plosiveFreq, memory, lift, hpf;
+    ui::Knob ratio, knee, ceiling, articulation, sibilance, deEss, sibFreq, plosive, plosiveCut, plosiveFreq, memory, lift, hpf, breath;
     // Syllable page.
     ui::Knob syllableTarget, syllableMaxBoost, syllableMaxCut, syllableTolerance, syllableSpeed, syllableSensitivity, syllableContext;
     juce::Label syllableHint;
     // Distance page.
-    ui::Knob distanceMaxGain, distanceResponse, distanceGuard, proximityRestore;
+    ui::Knob distanceMaxGain, distanceResponse, distanceGuard, proximityRestore, room;
     juce::TextButton learnButton { "LEARN CLOSE" }, releaseButton { "AUTO REFERENCE" };
     juce::Label distanceStatus;
     int learnMessageTicks = 0;
@@ -73,7 +75,15 @@ private:
 
     ui::Toggle bypass, autoGain;
     juce::TextButton advancedButton { "ADVANCED" };
-    juce::TextButton pageDynamics { "DYNAMICS" }, pageSyllable { "SYLLABLE" }, pageDistance { "DISTANCE" };
+    juce::TextButton pageDynamics { "DYNAMICS" }, pageSyllable { "SYLLABLE" }, pageDistance { "DISTANCE" }, pageDelivery { "DELIVERY" };
+    // Delivery page (v0.3): loudness target, true-peak ceiling, output loudness meter.
+    juce::ComboBox loudnessTargetBox;
+    juce::Label loudnessTargetLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> loudnessTargetAttachment;
+    ui::Toggle truePeak;
+    ui::Knob truePeakCeiling;
+    juce::TextButton loudnessResetButton { "RESET METER" };
+    juce::Label deliveryReadout;
     juce::TextButton autoButton { "AUTO" }, recommendButton { "APPLY RECOMMENDED" };
     juce::Slider autoAmountSlider;
     juce::Label autoAmountLabel;

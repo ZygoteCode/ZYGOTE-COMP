@@ -22,6 +22,7 @@ struct MeterState
     std::atomic<float> grLeveler {}, grPeak {}, grBroadband {}, grSibilance {}, grPlosive {}, lift {};
     std::atomic<float> confArticulation {}, confSibilance {}, confPlosive {};
     std::atomic<float> syllableBoost {}, syllableCut {};   // H: largest boost / cut (both >= 0)
+    std::atomic<float> grBreath {}, grTruePeak {};         // v0.3: breath attenuation, true-peak limiting
     std::atomic<bool> activeSeen { false }, nucleusSeen { false };
     std::atomic<int> syllablesFinished { 0 };             // running count (the GUI diffs it)
     // latest values
@@ -29,6 +30,14 @@ struct MeterState
     std::atomic<float> totalGainDb {}, floorDb { -120.0f }, phraseLevelDb { -120.0f }, autoGainDb {};
     std::atomic<float> syllableGainDb {}, distanceGainDb {}, distanceEffort {}, distanceDeficitDb {};
     std::atomic<bool> distancePinned { false };
+    // v0.3: output loudness (NaN while undefined), loudness-target gain, room reduction
+    std::atomic<float> momentaryLufs { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> shortTermLufs { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> integratedLufs { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> loudnessRangeLu { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> truePeakMaxDbtp { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<float> targetGainDb {}, roomSuppressionDb {}, roomT60 { 0.5f }, roomT60Confidence {};
+    std::atomic<bool> truePeakActive { false }, roomActive { false }, roomAvailable { false };
     std::atomic<int> numChannels { 2 };
     std::atomic<int> latencySamples { 0 };
 
@@ -98,6 +107,9 @@ public:
     /** Result of the last learn request: 1 learned, -1 not enough voice yet, 0 none pending. */
     int takeDistanceLearnResult() noexcept { return distanceLearnResult.exchange (0, std::memory_order_acq_rel); }
 
+    /** Any thread: the audio thread clears the output loudness meter at the start of its next block. */
+    void requestLoudnessReset() noexcept { loudnessResetRequested.store (true, std::memory_order_release); }
+
     /** Current plugin latency as reported to the host (samples). */
     int getReportedLatency() const noexcept { return getLatencySamples(); }
 
@@ -120,6 +132,7 @@ private:
     std::unique_ptr<presets::PresetManager> presetManager;
     AutoController autoController { *this };
     std::atomic<bool> statsResetRequested { false };
+    std::atomic<bool> loudnessResetRequested { false };
     int timerTicks = 0;
 
     // Learned distance reference: commands to the audio thread, the values it publishes (for

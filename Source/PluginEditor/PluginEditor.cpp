@@ -61,6 +61,10 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
       lift (p.getValueTreeState(), params::id::lift, "Lift", c::lift,
             "Maximum upward leveling for quiet phrases, limited by the noise floor."),
       hpf (p.getValueTreeState(), params::id::sidechainHpf, "SC HPF", c::metalLight, "High-pass filter of the leveler detector."),
+      breath (p.getValueTreeState(), params::id::breath, "Breath", c::articulation,
+              "Lowers audible breaths by up to this amount. Breaths are recognised relative to the voice: well below the "
+              "vowels, above the room noise, without pitch, not a sibilant or a pop, longer than a consonant and shorter "
+              "than a whispered passage. Works at zero latency; LOOKAHEAD 20-40 ms also catches the start of each breath."),
       syllableTarget (p.getValueTreeState(), params::id::syllableTarget, "Target", c::syllable,
                       "Where the syllables meet. Weak (0 %): strong syllables come down to the weak ones. Typical (50 %): "
                       "both move towards the typical level. Strong (100 %): weak syllables come up to the strong ones."),
@@ -92,11 +96,20 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
       proximityRestore (p.getValueTreeState(), params::id::proximityRestore, "Proximity", c::distance,
                         "Restores the low end a directional microphone loses as the talker moves away (proximity "
                         "effect), in proportion to the distance gain. Use 0 % with omnidirectional microphones."),
+      room (p.getValueTreeState(), params::id::room, "Room", c::distance,
+            "Room reduction: lowers the late reverberation (the room tail) that makes a distant voice sound far away, "
+            "using the reverberation time it estimates from the recording. Needs LOOKAHEAD 20 ms or more (it works "
+            "inside the lookahead and adds no latency of its own). Strong settings can sound processed: listen."),
       bypass (p.getValueTreeState(), params::id::bypass, "BYPASS", "Click-free bypass (20 ms crossfade)."),
       autoGain (p.getValueTreeState(), params::id::autoGain, "AUTO GAIN",
                 "Slow loudness-based make-up gain (K-weighted, gated, 10 s) for level-matched comparisons."),
       drive (p.getValueTreeState(), params::id::drive, "Drive", c::peak,
-             "Amount of the selected colouration. At 0 % (or Character Off) the signal is untouched.")
+             "Amount of the selected colouration. At 0 % (or Character Off) the signal is untouched."),
+      truePeak (p.getValueTreeState(), params::id::truePeak, "TRUE PEAK",
+                "Oversampled true-peak limiter at the very end: no output sample and no inter-sample peak (as a "
+                "BS.1770 meter reads it) exceeds the ceiling. Adds about 2 ms of latency, reported to the host."),
+      truePeakCeiling (p.getValueTreeState(), params::id::truePeakCeiling, "Ceiling", c::peak,
+                       "True-peak ceiling of the output (dBTP). -1 dBTP suits most podcast, streaming and broadcast specifications.")
 {
     setupComboLabel (characterLabel, "CHARACTER");
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (p.getValueTreeState().getParameter (params::id::character)))
@@ -137,7 +150,23 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
         learnMessageTicks = 100;
     };
 
-    for (auto* b : { &pageDynamics, &pageSyllable, &pageDistance })
+    setupComboLabel (loudnessTargetLabel, "LOUDNESS TARGET");
+    if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (p.getValueTreeState().getParameter (params::id::loudnessTarget)))
+        loudnessTargetBox.addItemList (choice->choices, 1);
+    loudnessTargetBox.setTooltip ("Brings the output to an integrated loudness (ITU-R BS.1770 / EBU R128) with a slow, "
+                                  "gated gain that holds in pauses: -23 LUFS broadcast, -19 LUFS mono podcast file, "
+                                  "-16 LUFS podcast, -14 LUFS streaming. Use it with TRUE PEAK on.");
+    loudnessTargetBox.setTitle ("Loudness target");
+    loudnessTargetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        p.getValueTreeState(), params::id::loudnessTarget, loudnessTargetBox);
+    loudnessResetButton.setTooltip ("Restart the integrated loudness, loudness range and true-peak maximum.");
+    loudnessResetButton.setTitle ("Reset loudness meter");
+    loudnessResetButton.onClick = [this] { processor.requestLoudnessReset(); };
+    deliveryReadout.setJustificationType (juce::Justification::centredLeft);
+    deliveryReadout.setColour (juce::Label::textColourId, c::textSecondary);
+    deliveryReadout.setMinimumHorizontalScale (0.7f);
+
+    for (auto* b : { &pageDynamics, &pageSyllable, &pageDistance, &pageDelivery })
     {
         b->setClickingTogglesState (true);
         b->setRadioGroupId (0x5a17);
@@ -145,10 +174,12 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
     }
     pageDynamics.setTooltip ("Leveler, peak, articulation, sibilance, plosive, phrase memory, character.");
     pageSyllable.setTooltip ("Syllable-synchronous gain details.");
-    pageDistance.setTooltip ("Distance compensation details and the close reference.");
+    pageDistance.setTooltip ("Distance compensation details, room reduction and the close reference.");
+    pageDelivery.setTooltip ("Loudness target, true-peak ceiling and the output loudness meter.");
     pageDynamics.onClick = [this] { if (pageDynamics.getToggleState()) showPage (Page::Dynamics); };
     pageSyllable.onClick = [this] { if (pageSyllable.getToggleState()) showPage (Page::Syllable); };
     pageDistance.onClick = [this] { if (pageDistance.getToggleState()) showPage (Page::Distance); };
+    pageDelivery.onClick = [this] { if (pageDelivery.getToggleState()) showPage (Page::Delivery); };
     pageDynamics.setToggleState (true, juce::dontSendNotification);
 
     for (juce::Component* comp : std::initializer_list<juce::Component*> {
@@ -159,7 +190,8 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
              &syllableHint, &distanceMaxGain, &distanceResponse, &distanceGuard, &proximityRestore, &learnButton,
              &releaseButton, &distanceStatus, &bypass, &autoGain, &advancedButton, &pageDynamics, &pageSyllable,
              &pageDistance, &autoButton, &recommendButton, &autoAmountSlider, &autoAmountLabel, &characterBox,
-             &characterLabel, &drive, &lookaheadBox, &lookaheadLabel })
+             &characterLabel, &drive, &lookaheadBox, &lookaheadLabel, &breath, &room, &pageDelivery, &loudnessTargetBox,
+             &loudnessTargetLabel, &truePeak, &truePeakCeiling, &loudnessResetButton, &deliveryReadout })
         addAndMakeVisible (comp);
 
     auto& autoCtl = p.getAutoController();
@@ -214,6 +246,7 @@ void ZygoteCompEditor::showPage (Page newPage)
     pageDynamics.setToggleState (page == Page::Dynamics, juce::dontSendNotification);
     pageSyllable.setToggleState (page == Page::Syllable, juce::dontSendNotification);
     pageDistance.setToggleState (page == Page::Distance, juce::dontSendNotification);
+    pageDelivery.setToggleState (page == Page::Delivery, juce::dontSendNotification);
     updatePageVisibility();
     resized();
 }
@@ -230,18 +263,23 @@ void ZygoteCompEditor::updatePageVisibility()
     const bool dyn = advancedVisible && page == Page::Dynamics;
     const bool syl = advancedVisible && page == Page::Syllable;
     const bool dis = advancedVisible && page == Page::Distance;
+    const bool del = advancedVisible && page == Page::Delivery;
     for (juce::Component* comp : std::initializer_list<juce::Component*> {
              &ratio, &knee, &ceiling, &articulation, &sibilance, &deEss, &sibFreq, &plosive, &plosiveCut, &plosiveFreq,
-             &memory, &lift, &hpf, &autoAmountSlider, &autoAmountLabel, &characterBox, &characterLabel, &drive })
+             &memory, &lift, &hpf, &breath, &autoAmountSlider, &autoAmountLabel, &characterBox, &characterLabel, &drive })
         comp->setVisible (dyn);
+    for (juce::Component* comp : std::initializer_list<juce::Component*> {
+             &loudnessTargetBox, &loudnessTargetLabel, &truePeak, &truePeakCeiling, &loudnessResetButton, &deliveryReadout })
+        comp->setVisible (del);
     for (juce::Component* comp : std::initializer_list<juce::Component*> {
              &syllableTarget, &syllableMaxBoost, &syllableMaxCut, &syllableTolerance, &syllableSpeed, &syllableSensitivity,
              &syllableContext, &syllableHint })
         comp->setVisible (syl);
     for (juce::Component* comp : std::initializer_list<juce::Component*> {
-             &distanceMaxGain, &distanceResponse, &distanceGuard, &proximityRestore, &learnButton, &releaseButton, &distanceStatus })
+             &distanceMaxGain, &distanceResponse, &distanceGuard, &proximityRestore, &room, &learnButton, &releaseButton,
+             &distanceStatus })
         comp->setVisible (dis);
-    for (auto* b : { &pageDynamics, &pageSyllable, &pageDistance })
+    for (auto* b : { &pageDynamics, &pageSyllable, &pageDistance, &pageDelivery })
         b->setVisible (advancedVisible);
 }
 
@@ -270,7 +308,7 @@ void ZygoteCompEditor::layoutDynamicsPage (juce::Rectangle<int> adv)
 {
     // nullptr slots: 0 = auto amount, 1 = character selector.
     juce::Component* cells[] = { &ratio, &knee, &ceiling, &articulation, &sibilance, &deEss, &sibFreq,
-                                 &plosive, &plosiveCut, &plosiveFreq, &memory, &lift, &hpf, nullptr, nullptr, &drive };
+                                 &plosive, &plosiveCut, &plosiveFreq, &memory, &lift, &breath, &hpf, nullptr, nullptr, &drive };
     const int n = (int) std::size (cells);
     const int w = adv.getWidth() / n;
     int special = 0;
@@ -310,7 +348,8 @@ void ZygoteCompEditor::layoutSyllablePage (juce::Rectangle<int> adv)
 void ZygoteCompEditor::layoutDistancePage (juce::Rectangle<int> adv)
 {
     const int w = adv.getWidth() / 12;
-    for (juce::Component* cell : std::initializer_list<juce::Component*> { &distanceMaxGain, &distanceResponse, &distanceGuard, &proximityRestore })
+    for (juce::Component* cell : std::initializer_list<juce::Component*> { &distanceMaxGain, &distanceResponse, &distanceGuard,
+                                                                           &proximityRestore, &room })
         cell->setBounds (adv.removeFromLeft (w));
     auto buttons = adv.removeFromLeft (w * 2).reduced (10, 0);
     const int bh = juce::jmin (30, buttons.getHeight() / 3);
@@ -319,6 +358,21 @@ void ZygoteCompEditor::layoutDistancePage (juce::Rectangle<int> adv)
     buttons.removeFromTop (10);
     releaseButton.setBounds (buttons.removeFromTop (bh));
     distanceStatus.setBounds (adv.reduced (12, 8));
+}
+
+void ZygoteCompEditor::layoutDeliveryPage (juce::Rectangle<int> adv)
+{
+    const int w = adv.getWidth() / 12;
+    auto target = adv.removeFromLeft (w * 2).reduced (8, 0);
+    const int labelH = juce::jlimit (14, 20, target.getHeight() / 7);
+    loudnessTargetLabel.setBounds (target.removeFromTop (labelH));
+    loudnessTargetBox.setBounds (target.withSizeKeepingCentre (target.getWidth(), juce::jmin (28, target.getHeight())));
+    auto tp = adv.removeFromLeft (w * 2).reduced (12, 0);
+    truePeak.setBounds (tp.withSizeKeepingCentre (tp.getWidth(), juce::jmin (30, tp.getHeight())));
+    truePeakCeiling.setBounds (adv.removeFromLeft (w));
+    auto reset = adv.removeFromLeft (w * 2).reduced (10, 0);
+    loudnessResetButton.setBounds (reset.withSizeKeepingCentre (reset.getWidth(), juce::jmin (30, reset.getHeight())));
+    deliveryReadout.setBounds (adv.reduced (12, 8));
 }
 
 void ZygoteCompEditor::resized()
@@ -360,6 +414,8 @@ void ZygoteCompEditor::resized()
         pageSyllable.setBounds (bar.removeFromLeft (tabW));
         bar.removeFromLeft (px (4.0f));
         pageDistance.setBounds (bar.removeFromLeft (tabW));
+        bar.removeFromLeft (px (4.0f));
+        pageDelivery.setBounds (bar.removeFromLeft (tabW));
         advancedButton.setBounds (bar.withSizeKeepingCentre (px (130.0f), bar.getHeight()));
     }
     if (advancedVisible)
@@ -372,6 +428,7 @@ void ZygoteCompEditor::resized()
             case Page::Dynamics: layoutDynamicsPage (adv); break;
             case Page::Syllable: layoutSyllablePage (adv); break;
             case Page::Distance: layoutDistancePage (adv); break;
+            case Page::Delivery: layoutDeliveryPage (adv); break;
         }
     }
     r.removeFromBottom (px (6.0f));
@@ -503,7 +560,27 @@ void ZygoteCompEditor::refreshFromProcessor()
                    << " dB, effort evidence " << juce::roundToInt (m.distanceEffort.load() * 100.0f) << " %.";
         else
             status << "Turn up DISTANCE (main row) to compensate.";
+        const float roomNow = vts.getRawParameterValue (params::id::room)->load();
+        if (! m.roomAvailable.load())
+            status << "  Room reduction needs LOOKAHEAD 20 ms or more.";
+        else if (roomNow > 0.0f)
+            status << "  Room: T60 " << juce::String (m.roomT60.load(), 2) << " s, tail reduced by about "
+                   << juce::String (m.roomSuppressionDb.load(), 1) << " dB.";
         distanceStatus.setText (status, juce::dontSendNotification);
+
+        auto lufs = [] (float v, const char* unit) {
+            return std::isfinite (v) ? juce::String (v, 1) + " " + unit : juce::String (juce::CharPointer_UTF8 ("\xe2\x80\x94"));
+        };
+        juce::String d;
+        d << "M " << lufs (m.momentaryLufs.load(), "LUFS") << "   S " << lufs (m.shortTermLufs.load(), "LUFS") << "   I "
+          << lufs (m.integratedLufs.load(), "LUFS") << "   LRA " << lufs (m.loudnessRangeLu.load(), "LU") << "   TP max "
+          << lufs (m.truePeakMaxDbtp.load(), "dBTP");
+        if (vts.getRawParameterValue (params::id::loudnessTarget)->load() >= 0.5f)
+            d << "   Target gain " << (m.targetGainDb.load() >= 0.0f ? "+" : "") << juce::String (m.targetGainDb.load(), 1) << " dB";
+        const float tpGr = MeterState::take (m.grTruePeak);
+        if (m.truePeakActive.load())
+            d << "   Limiting " << juce::String (tpGr, 1) << " dB";
+        deliveryReadout.setText (d, juce::dontSendNotification);
         releaseButton.setEnabled (pinned);
     }
 }

@@ -9,6 +9,9 @@
 #include "DSP/AVDA/BreathControl.h"
 #include "DSP/AVDA/VoiceAnalyzer.h"
 #include "DSP/Core/DelayLine.h"
+#include "DSP/Dynamics/TruePeakLimiter.h"
+#include "DSP/Meters/LoudnessMeter.h"
+#include "DSP/Meters/LoudnessTarget.h"
 #include "DSP/Meters/Telemetry.h"
 #include "DSP/Spectral/LateReverbSuppressor.h"
 #include "DSP/Spectral/PitchTracker.h"
@@ -54,8 +57,10 @@ public:
     [[nodiscard]] VoiceAnalyzer& getVoiceAnalyzer() noexcept { return analyzer; }
     /** Clears the accumulated statistics (call while not processing, e.g. from prepare/reset). */
     void resetVoiceStatistics() noexcept { analyzer.reset(); }
-    /** Current processing latency (the lookahead), in samples. */
-    [[nodiscard]] int getLatencySamples() const noexcept { return lookahead; }
+    /** Current processing latency in samples: the lookahead, plus the true-peak limiter's when it is on. */
+    [[nodiscard]] int getLatencySamples() const noexcept { return lookahead + (target.truePeak ? tpLatency : 0); }
+    /** Clears the output loudness meter (integrated, range, true-peak maximum). Audio thread only. */
+    void resetLoudnessMeter() noexcept { meterResetPending = true; }
     /** Lookahead (samples) the room reduction needs: its STFT latency. */
     [[nodiscard]] int getRoomLatencySamples() const noexcept { return roomLatency; }
 
@@ -96,6 +101,8 @@ private:
         DelayLine dRaw, dIn, dSib, dLo;
         // Split bands of the room-reduced audio (the analysis bands belong to the original signal).
         Svf sibRoom, loRoom;
+        // Bypass signal delayed like the true-peak limiter's output.
+        DelayLine dTp;
     };
 
     void controlTick() noexcept;
@@ -188,6 +195,15 @@ private:
     RoomState roomState = RoomState::Off;
     int roomLatency = 0, roomWarmup = 0;
     double roomFade = 0.0, roomFadeStep = 0.0;
+
+    // Delivery (DSP_MATHEMATICS 16): loudness target gain, true-peak ceiling, output meter.
+    LoudnessMeter outputMeter;
+    TruePeakLimiter truePeakLimiter;
+    LoudnessTarget loudnessTarget;
+    RoomState tpState = RoomState::Off; // same three states as the room stage
+    int tpLatency = 0, tpWarmup = 0;
+    double tpFade = 0.0;
+    bool meterResetPending = false;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;

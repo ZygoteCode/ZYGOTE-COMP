@@ -70,6 +70,8 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     if (statsResetRequested.exchange (false, std::memory_order_acq_rel))
         avda.resetVoiceStatistics(); // plain struct reset: no allocation, no lock
+    if (loudnessResetRequested.exchange (false, std::memory_order_acq_rel))
+        avda.resetLoudnessMeter();   // flag only: the meter clears itself inside process()
     handleDistanceCommand();
 
     avda.setParameters (reader.read());
@@ -134,6 +136,20 @@ void ZygoteCompProcessor::publishMeters() noexcept
     MeterState::raise (meters.confPlosive, t.confPlosiveMax);
     if (t.active)
         meters.activeSeen.store (true, relaxed);
+    MeterState::raise (meters.grBreath, t.grBreathMax);
+    MeterState::raise (meters.grTruePeak, t.truePeakGrMax);
+    meters.momentaryLufs.store (t.momentaryLufs, relaxed);
+    meters.shortTermLufs.store (t.shortTermLufs, relaxed);
+    meters.integratedLufs.store (t.integratedLufs, relaxed);
+    meters.loudnessRangeLu.store (t.loudnessRangeLu, relaxed);
+    meters.truePeakMaxDbtp.store (t.truePeakMaxDbtp, relaxed);
+    meters.targetGainDb.store (t.targetGainDb, relaxed);
+    meters.truePeakActive.store (t.truePeakActive, relaxed);
+    meters.roomSuppressionDb.store (t.roomSuppressionDb, relaxed);
+    meters.roomT60.store (t.roomT60, relaxed);
+    meters.roomT60Confidence.store (t.roomT60Confidence, relaxed);
+    meters.roomActive.store (t.roomActive, relaxed);
+    meters.roomAvailable.store (t.roomAvailable, relaxed);
     MeterState::raise (meters.syllableBoost, juce::jmax (0.0f, t.syllableGainMaxDb));
     MeterState::raise (meters.syllableCut, juce::jmax (0.0f, -t.syllableGainMinDb));
     if (t.nucleus)

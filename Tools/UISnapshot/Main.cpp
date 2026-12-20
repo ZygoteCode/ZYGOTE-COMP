@@ -30,6 +30,10 @@ int main (int argc, char** argv)
     set (zygote::params::id::syllable, 0.6f);
     set (zygote::params::id::distance, 0.5f);
     set (zygote::params::id::lookahead, 3.0f); // 20 ms
+    set (zygote::params::id::breath, 8.0f);
+    set (zygote::params::id::room, 0.4f);
+    set (zygote::params::id::loudnessTarget, 3.0f); // -16 LUFS
+    set (zygote::params::id::truePeak, 1.0f);
     const double fs = 48000.0;
     const int block = 480; // 10 ms
     processor.setPlayConfigDetails (2, 2, fs, block);
@@ -44,6 +48,8 @@ int main (int argc, char** argv)
         editor->showPage (zygote::ZygoteCompEditor::Page::Syllable);
     else if (pageName == "distance")
         editor->showPage (zygote::ZygoteCompEditor::Page::Distance);
+    else if (pageName == "delivery")
+        editor->showPage (zygote::ZygoteCompEditor::Page::Delivery);
 
     // ~6 s of syllables: vowels with varying level, a sibilant burst and a low pop now and then.
     juce::AudioBuffer<float> buffer (2, block);

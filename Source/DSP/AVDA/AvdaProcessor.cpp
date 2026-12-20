@@ -29,7 +29,7 @@ namespace
     constexpr double kProximityShelfHz = 200.0;
     constexpr double kProximityShelfQ = 0.5;
     constexpr double kLookaheadFadeS = 0.020;
-    constexpr double kRoomFadeS = 0.020;      // crossfade of the room reduction in and out
+    constexpr double kRoomFadeS = 0.020;      // crossfade of the room reduction and the true-peak stage
 
     double slopeFromRatio (double r) noexcept { return 1.0 - 1.0 / std::max (r, 1.0); }
     double ratioFromSlope (double s) noexcept { return 1.0 / (1.0 - std::clamp (s, 0.0, 0.999999)); }
@@ -73,6 +73,10 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     roomT60.prepare (fs);
     roomLatency = roomEngine.latencySamples();
     roomFadeStep = 1.0 / (kRoomFadeS * fs);
+    outputMeter.prepare (fs, std::clamp (numChannels, 1, kMaxChannels));
+    truePeakLimiter.prepare (fs, kMaxChannels);
+    tpLatency = truePeakLimiter.latencySamples();
+    loudnessTarget.prepare (fs);
     for (auto& cs : character)
         cs.prepare (fs);
 
@@ -84,6 +88,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         s.dIn.prepare (maxLookahead);
         s.dSib.prepare (maxLookahead);
         s.dLo.prepare (maxLookahead);
+        s.dTp.prepare (tpLatency + 1);
     }
     holdBroadband.prepare (maxLookahead);
     holdSibilance.prepare (maxLookahead);
@@ -101,6 +106,18 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     setLookaheadSamples ((int) std::lround (target.lookaheadMs * 1.0e-3 * fs));
     lookaheadFrom = lookahead;
     lookaheadFade = 1.0; // a freshly prepared processor starts at its latency, no fade
+    // Likewise the stages that start switched on run from the first sample (their history is the
+    // silence before the start), without warm-up or crossfade.
+    if (target.truePeak)
+    {
+        tpState = RoomState::On;
+        tpFade = 1.0;
+    }
+    if (roomLatency > 0 && lookahead >= roomLatency && target.room * target.amount > 1.0e-6)
+    {
+        roomState = RoomState::On;
+        roomFade = 1.0;
+    }
 }
 
 void AvdaProcessor::setLookaheadSamples (int samples) noexcept
@@ -134,6 +151,7 @@ void AvdaProcessor::reset() noexcept
         s.proximityShelf.reset();
         s.dRaw.reset(); s.dIn.reset(); s.dSib.reset(); s.dLo.reset();
         s.sibRoom.reset(); s.loRoom.reset();
+        s.dTp.reset();
     }
     updateFilters (true);
     appliedToneDb = 0.0;
@@ -157,6 +175,13 @@ void AvdaProcessor::reset() noexcept
     roomState = RoomState::Off;
     roomFade = 0.0;
     roomWarmup = 0;
+    outputMeter.reset();
+    truePeakLimiter.reset();
+    loudnessTarget.reset();
+    tpState = RoomState::Off;
+    tpFade = 0.0;
+    tpWarmup = 0;
+    meterResetPending = false;
     holdBroadband.reset();
     holdSibilance.reset();
     holdPlosive.reset();
@@ -370,6 +395,7 @@ void AvdaProcessor::controlTick() noexcept
         s->step (aParam);
     roomEngine.setAmount (roomAmount.current * amount.current);
     roomEngine.setT60 (roomT60.t60Seconds());
+    truePeakLimiter.setCeilingDb (target.truePeakCeilingDb);
 
     updateFilters (false);
 
@@ -428,6 +454,11 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         return;
 
     ScopedFlushDenormals noDenormals;
+    if (meterResetPending)
+    {
+        outputMeter.reset();
+        meterResetPending = false;
+    }
 
     block = {};
     double sumInSq = 0.0, sumOutSq = 0.0, liftSum = 0.0;
@@ -661,7 +692,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             roomState = RoomState::Warming;
             roomWarmup = 2 * roomLatency;
         }
-        double yRoom[kMaxChannels] {};
+        double yRoom[kMaxChannels] {}, wPre[kMaxChannels] {}, uSrc[kMaxChannels] {};
         if (roomState != RoomState::Off)
         {
             double frame[kMaxChannels] {};
@@ -720,18 +751,72 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             // Optional circuit-inspired colouration (exact identity while both drives are 0).
             y = character[(std::size_t) c].process (y, fetDrive.current, transformerDrive.current, a * grAudio);
             const double w = mixNow * y + (1.0 - mixNow) * xA;
-            double out = gOut * w;
+            wPre[c] = gOut * w;
+            uSrc[c] = uA;
+        }
+
+        //-- 7b. delivery (DSP_MATHEMATICS 16): loudness target gain, true-peak ceiling, bypass, meter.
+        // The target gain aims at the BS.1770 loudness (sliding gated window) of the signal before
+        // it and holds in pauses and breaths.
+        const double targetLufs = target.loudnessTarget > 0 ? kLoudnessTargetLufs[target.loudnessTarget]
+                                                            : std::numeric_limits<double>::quiet_NaN();
+        const double targetGainDb = loudnessTarget.process (wPre, C, targetLufs, pm.active && pm.lowLevel < 0.5);
+        const double gTarget = (targetGainDb == 0.0) ? 1.0 : dbToAmplitude (targetGainDb);
+
+        // True-peak limiter: adds its latency; engages after a warm-up and crossfades in and out
+        // over 20 ms (like the room stage); the bypass signal is delayed alike.
+        if (tpState == RoomState::Off && target.truePeak)
+        {
+            truePeakLimiter.reset();
+            for (auto& s : ch)
+                s.dTp.reset();
+            tpState = RoomState::Warming;
+            tpWarmup = tpLatency + 1;
+        }
+        double limited[kMaxChannels] {}, finalFrame[kMaxChannels] {};
+        for (int c = 0; c < C; ++c)
+            limited[c] = wPre[c] * gTarget;
+        if (tpState != RoomState::Off)
+            truePeakLimiter.process (limited, C);
+        for (int c = 0; c < C; ++c)
+        {
+            auto& s = ch[(std::size_t) c];
+            double y = wPre[c] * gTarget, uOut = uSrc[c];
+            if (tpState != RoomState::Off)
+            {
+                s.dTp.push (uSrc[c]);
+                y += tpFade * (limited[c] - y);
+                uOut += tpFade * (s.dTp.read (tpLatency) - uOut);
+            }
+            double out = y;
             if (bypassMix >= 1.0)
-                out = uA;
+                out = uOut;
             else if (bypassMix > 0.0)
-                out += bypassMix * (uA - out);
+                out += bypassMix * (uOut - out);
             channels[c][n] = (float) out;
+            finalFrame[c] = out;
 
             block.inputPeak[c]  = std::max (block.inputPeak[c], (float) std::abs (u[c]));
             block.outputPeak[c] = std::max (block.outputPeak[c], (float) std::abs (out));
             sumInSq += u[c] * u[c];
             sumOutSq += out * out;
         }
+        if (tpState == RoomState::Warming)
+        {
+            if (! target.truePeak)
+                tpState = RoomState::Off;
+            else if (--tpWarmup <= 0)
+                tpState = RoomState::On;
+        }
+        else if (tpState == RoomState::On)
+        {
+            if (target.truePeak)
+                tpFade = std::min (1.0, tpFade + roomFadeStep);
+            else if ((tpFade = std::max (0.0, tpFade - roomFadeStep)) <= 0.0)
+                tpState = RoomState::Off;
+        }
+        block.truePeakGrMax = std::max (block.truePeakGrMax, (float) (tpFade * truePeakLimiter.gainReductionDb()));
+        outputMeter.push (finalFrame, C);
         if (lookaheadFade < 1.0)
             lookaheadFade = std::min (1.0, lookaheadFade + lookaheadFadeStep);
         if (autoGainOn && pm.active)
@@ -796,6 +881,10 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelBreath]           = (float) breathEngine.confidence();
             r[kTelRoomSuppression]  = (float) (roomFade * roomEngine.meanSuppressionDb());
             r[kTelRoomT60]          = (float) roomT60.t60Seconds();
+            r[kTelTargetGain]       = (float) targetGainDb;
+            r[kTelTruePeakGr]       = (float) (tpFade * truePeakLimiter.gainReductionDb());
+            const double momentary = outputMeter.momentaryLufs(); // NaN until the first 400 ms
+            r[kTelMomentary]        = std::isfinite (momentary) ? (float) momentary : -120.0f;
             r[kTelGrBreath]         = (float) (frozenGrDb >= 0.0 ? 0.0 : a * breathAudioDb);
         }
 
@@ -837,6 +926,13 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.roomT60Confidence = (float) roomT60.confidence();
     block.roomActive        = roomFade > 0.0;
     block.roomAvailable     = roomLatency > 0 && lookahead >= roomLatency;
+    block.momentaryLufs     = (float) outputMeter.momentaryLufs();
+    block.shortTermLufs     = (float) outputMeter.shortTermLufs();
+    block.integratedLufs    = (float) outputMeter.integratedLufs();
+    block.loudnessRangeLu   = (float) outputMeter.loudnessRangeLu();
+    block.truePeakMaxDbtp   = (float) outputMeter.truePeakMaxDbtp();
+    block.targetGainDb      = (float) loudnessTarget.gainDbValue();
+    block.truePeakActive    = tpFade > 0.0;
 }
 
 } // namespace zygote::dsp

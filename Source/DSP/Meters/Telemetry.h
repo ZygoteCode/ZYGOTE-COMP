@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <limits>
 
 namespace zygote::dsp
 {
@@ -38,6 +39,9 @@ enum TelemetryColumn : int
     kTelGrBreath,        // dB, breath attenuation applied to the audio (after the global Amount)
     kTelRoomSuppression, // dB, mean attenuation of the room reduction (energy-weighted, last STFT frame)
     kTelRoomT60,         // s, estimated reverberation time
+    kTelTargetGain,      // dB, loudness-target gain
+    kTelTruePeakGr,      // dB, true-peak limiter gain reduction
+    kTelMomentary,       // LUFS, momentary loudness of the output (updated every 100 ms; -120 until defined)
     kTelNumColumns
 };
 
@@ -47,7 +51,7 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
     "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "breath", "gr_breath",
-    "room_suppression", "room_t60"
+    "room_suppression", "room_t60", "target_gain", "tp_gr", "momentary"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */
@@ -91,6 +95,15 @@ struct BlockTelemetry
     float roomT60Confidence = 0.0f;
     bool  roomActive        = false;  // the room reduction is in the audio path
     bool  roomAvailable     = false;  // the lookahead is long enough for it
+    // Delivery: output loudness (BS.1770 / EBU R128; NaN while undefined), target gain, true peak.
+    float momentaryLufs     = std::numeric_limits<float>::quiet_NaN();
+    float shortTermLufs     = std::numeric_limits<float>::quiet_NaN();
+    float integratedLufs    = std::numeric_limits<float>::quiet_NaN();
+    float loudnessRangeLu   = std::numeric_limits<float>::quiet_NaN();
+    float truePeakMaxDbtp   = std::numeric_limits<float>::quiet_NaN();
+    float targetGainDb      = 0.0f;
+    float truePeakGrMax     = 0.0f;   // dB, block maximum of the true-peak limiter's reduction
+    bool  truePeakActive    = false;
 };
 
 } // namespace zygote::dsp
