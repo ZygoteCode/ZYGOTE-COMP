@@ -9,6 +9,7 @@
 #include "DSP/AVDA/VoiceAnalyzer.h"
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Meters/Telemetry.h"
+#include "DSP/Spectral/PitchTracker.h"
 #include "DSP/Spectral/Svf.h"
 
 #include <array>
@@ -55,9 +56,9 @@ public:
 
     /** Distance compensation references (audio thread only; the plugin relays requests). */
     bool learnDistanceReference() noexcept { return distanceEngine.learnReference(); }
-    void restoreDistanceReference (double level, double levelSlow, double tilt, double depth) noexcept
+    void restoreDistanceReference (double level, double levelSlow, double tilt, double depth, double pitch) noexcept
     {
-        distanceEngine.setPinnedReferences (level, levelSlow, tilt, depth);
+        distanceEngine.setPinnedReferences (level, levelSlow, tilt, depth, pitch);
     }
     void releaseDistanceReference() noexcept { distanceEngine.unpin(); }
     [[nodiscard]] const DistanceCompensator& getDistanceCompensator() const noexcept { return distanceEngine; }
@@ -160,6 +161,7 @@ private:
     DistanceCompensator distanceEngine;
     DistanceCompensator::Config distanceConfig {};
     OnePole eBodySyl, eHiSyl;   // 15 ms vocalic / HF envelopes for nucleus detection
+    PitchTracker pitchTracker;  // YIN F0 and periodicity (effort cue of the distance engine)
     OnePole eLoudness;          // 10 ms K-weighted short-term loudness proxy
     double appliedToneDb = 0.0;
 

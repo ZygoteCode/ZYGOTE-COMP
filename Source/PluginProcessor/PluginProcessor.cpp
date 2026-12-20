@@ -106,7 +106,8 @@ void ZygoteCompProcessor::handleDistanceCommand() noexcept
             avda.restoreDistanceReference (restoreLevel.load (std::memory_order_relaxed),
                                            restoreLevelSlow.load (std::memory_order_relaxed),
                                            restoreTilt.load (std::memory_order_relaxed),
-                                           restoreDepth.load (std::memory_order_relaxed));
+                                           restoreDepth.load (std::memory_order_relaxed),
+                                           restorePitch.load (std::memory_order_relaxed));
             break;
         default:
             break;
@@ -152,6 +153,7 @@ void ZygoteCompProcessor::publishMeters() noexcept
         publishedLevelSlow.store (dc.slowLevelReferenceDb(), relaxed);
         publishedTilt.store (dc.tiltReferenceDb(), relaxed);
         publishedDepth.store (dc.depthReferenceDb(), relaxed);
+        publishedPitch.store (dc.pitchReferenceSemitones(), relaxed);
     }
     publishedPinned.store (dc.isPinned(), std::memory_order_release);
     meters.inputRmsDb.store (t.inputRmsDb, relaxed);
@@ -193,7 +195,13 @@ void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (restorePending || publishedPinned.load (std::memory_order_acquire))
     {
         juce::ValueTree ref (kDistanceReferenceType);
+        // "levelMedium" (v0.2.1): the level reference (0.6 s over vowel nuclei); "level" is still
+        // written for v0.2.0, which reads it.
+        ref.setProperty ("levelMedium", restorePending ? restoreLevel.load() : publishedLevel.load(), nullptr);
         ref.setProperty ("level", restorePending ? restoreLevel.load() : publishedLevel.load(), nullptr);
+        const double pitchValue = restorePending ? restorePitch.load() : publishedPitch.load();
+        if (std::isfinite (pitchValue))
+            ref.setProperty ("pitch", pitchValue, nullptr);
         ref.setProperty ("levelSlow", restorePending ? restoreLevelSlow.load() : publishedLevelSlow.load(), nullptr);
         ref.setProperty ("tilt", restorePending ? restoreTilt.load() : publishedTilt.load(), nullptr);
         ref.setProperty ("depth", restorePending ? restoreDepth.load() : publishedDepth.load(), nullptr);
@@ -228,7 +236,10 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
 
     if (ref.isValid())
     {
-        restoreLevel.store ((double) ref.getProperty ("level", 0.0));
+        // A v0.2.0 session has no "levelMedium": its "levelSlow" is the same vowel-nucleus measure
+        // (2 s instead of 0.6 s), while its "level" was a power envelope over every voiced frame.
+        restoreLevel.store ((double) ref.getProperty ("levelMedium", ref.getProperty ("levelSlow", ref.getProperty ("level", 0.0))));
+        restorePitch.store (ref.hasProperty ("pitch") ? (double) ref.getProperty ("pitch") : std::nan (""));
         restoreLevelSlow.store ((double) ref.getProperty ("levelSlow", ref.getProperty ("level", 0.0)));
         restoreTilt.store ((double) ref.getProperty ("tilt", 0.0));
         restoreDepth.store ((double) ref.getProperty ("depth", 0.0));

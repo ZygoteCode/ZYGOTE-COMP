@@ -222,3 +222,36 @@ def frame_labels(corpus: Corpus, frame_s: float = 0.010) -> tuple[np.ndarray, li
         a, b = s.start // hop, max(s.start // hop + 1, s.end // hop)
         labels[a:b] = s.label
     return labels, sorted(set(labels))
+
+
+
+def synthesize_f0_schedule(profile: VoiceProfile, style: str, seconds: float, seed: int,
+                           schedule: list[tuple[float, float]], fs: float = 48000.0, fade_s: float = 0.3,
+                           noise_floor_db: float = -150.0, **kwargs) -> Corpus:
+    """Same corpus (same seed: identical phrases, syllables, levels and labels) with its F0 shifted
+    by schedule = [(start_s, semitones), ...], piecewise constant and crossfaded. Vocal effort
+    changes F0 as well as level and spectral tilt; this lets a test change F0 without changing
+    the content. The F0 shift only scales the synthesised pitch; every random draw is the same."""
+    from dataclasses import replace
+    from .acoustics import smooth_weights
+    shifts = sorted({st for _, st in schedule})
+    versions = {}
+    base = None
+    for st in shifts:
+        c = synthesize(replace(profile, f0=profile.f0 * 2.0 ** (st / 12.0)), style, seconds, seed, fs=fs,
+                       noise_floor_db=noise_floor_db, **kwargs)
+        versions[st] = c.audio
+        if base is None or st == 0.0:
+            base = c
+    n = base.audio.size
+    starts = [int(s0 * fs) for s0, _ in schedule] + [n]
+    win = np.hanning(2 * max(1, int(fade_s * fs)) + 1)
+    win /= win.sum()
+    y = np.zeros(n)
+    for st in shifts:
+        w = np.zeros(n)
+        for k, (s0, v) in enumerate(schedule):
+            if v == st:
+                w[starts[k]:starts[k + 1]] = 1.0
+        y += smooth_weights(w, win) * versions[st]
+    return Corpus(fs, y, base.segments, base.phrases)

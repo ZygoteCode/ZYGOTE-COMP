@@ -31,6 +31,9 @@ enum TelemetryColumn : int
     kTelDistanceDeficit, // dB, level deficit against the close reference
     kTelDistanceTiltDrop,// dB, tilt reference minus tilt (positive = darker than the reference)
     kTelDistanceTilt,    // dB, tilt (high band minus body band, noise-cleaned, 2 s)
+    kTelF0,              // Hz, YIN fundamental frequency (held between 10 ms analyses)
+    kTelPeriodicity,     // 0..1, YIN periodicity
+    kTelDistancePitchDrop,// semitones, pitch reference minus pitch (positive = lower than the reference)
     kTelNumColumns
 };
 
@@ -39,7 +42,7 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
-    "distance_tilt"
+    "distance_tilt", "f0", "periodicity", "distance_pitch_drop"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */

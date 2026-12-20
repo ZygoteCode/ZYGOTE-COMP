@@ -66,6 +66,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     analyzer.prepare (fs, kControlInterval);
     syllableEngine.prepare (fs);
     distanceEngine.prepare (fs);
+    pitchTracker.prepare (fs);
     for (auto& cs : character)
         cs.prepare (fs);
 
@@ -140,6 +141,7 @@ void AvdaProcessor::reset() noexcept
     peak.reset();
     syllableEngine.reset();
     distanceEngine.reset(); // keeps a pinned (learned) reference
+    pitchTracker.reset();
     holdBroadband.reset();
     holdSibilance.reset();
     holdPlosive.reset();
@@ -227,6 +229,7 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
     distanceConfig.responseS        = target.distanceResponseS;
     distanceConfig.guard            = target.distanceGuard;
     distanceConfig.proximity        = target.proximityRestore;
+    distanceConfig.usePitch         = target.mode != AvdaMode::Singing; // in singing F0 follows the melody
     if (prepared)
         setLookaheadSamples ((int) std::lround (target.lookaheadMs * 1.0e-3 * fs));
 
@@ -439,7 +442,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         // the low-pass output itself (x - m LP(x)) boosts the region above the cutoff, where the
         // low-pass output is phase-inverted (found by measurement: +1.8 dB at the cutoff for m = 1).
         double u[kMaxChannels] {}, x[kMaxChannels] {}, dLo[kMaxChannels] {}, sib[kMaxChannels] {}, dHi[kMaxChannels] {};
-        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0, pK = 0.0;
+        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0, pK = 0.0, xMono = 0.0;
         for (int c = 0; c < C; ++c)
         {
             auto& s = ch[(std::size_t) c];
@@ -460,8 +463,10 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             pSib += sib[c] * sib[c];
             pHi += hiOut.hp * hiOut.hp;
             pK += kx * kx;
+            xMono += x[c];
         }
         pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pK *= invC;
+        pitchTracker.push (xMono * invC, sampleCounter - 1);
 
         const double lVlfF = powerToDb (eVlfFast.process (pVlf));
         const double lVlfS = powerToDb (eVlfSlow.process (pVlf));
@@ -497,7 +502,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         // The distance cues need clean vowels: a fricative over a vowel would read as a brighter voice.
         const double clearlyVoiced = smoothstep (lBodySyl - lHiSyl, 3.0, 9.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
         distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lLoud, lHiSyl, lBodySyl, lBodySyl, pm.floorDb,
-                                  syllableEngine.inNucleus() },
+                                  syllableEngine.inNucleus(), pitchTracker.f0(), pitchTracker.periodicity() },
                                 distanceConfig);
         const double gDist = distanceEngine.gainDb();
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
@@ -688,6 +693,10 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelDistanceDeficit]  = (float) distanceEngine.deficitDb();
             r[kTelDistanceTiltDrop] = (float) (distanceEngine.tiltReferenceDb() - distanceEngine.tiltDb());
             r[kTelDistanceTilt]     = (float) distanceEngine.tiltDb();
+            r[kTelF0]               = (float) pitchTracker.f0();
+            r[kTelPeriodicity]      = (float) pitchTracker.periodicity();
+            const double pitchRef = distanceEngine.pitchReferenceSemitones();
+            r[kTelDistancePitchDrop] = std::isfinite (pitchRef) ? (float) (pitchRef - distanceEngine.pitchSemitones()) : 0.0f;
         }
 
         block.grLevelerMax        = std::max (block.grLevelerMax, (float) grLev);

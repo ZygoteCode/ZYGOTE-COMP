@@ -24,6 +24,13 @@ from scipy import signal
 SPEED_OF_SOUND = 343.0
 
 
+def smooth_weights(w: np.ndarray, win: np.ndarray) -> np.ndarray:
+    """Crossfade weights: w convolved with a normalised window, with the edges extended (a plain
+    'same' convolution would fade the first and last half-window towards 0.5)."""
+    h = win.size // 2
+    return signal.fftconvolve(np.pad(w, h, mode="edge"), win, mode="valid")
+
+
 def proximity_corner_hz(r: float) -> float:
     """Corner of the cardioid proximity boost at distance r (m): kr = 0.5."""
     return SPEED_OF_SOUND / (4.0 * np.pi * r)
@@ -82,7 +89,7 @@ def at_distance(x: np.ndarray, fs: float, schedule: list[tuple[float, float]], r
     win /= win.sum()
     y = np.zeros(n)
     for r in distances:
-        w = signal.fftconvolve(weights[r], win, mode="same")
+        w = smooth_weights(weights[r], win)
         y += w * direct[r]
     tail = room_tail(fs, t60, seed)
     rev = signal.fftconvolve(x, tail)[:n] * (r_ref / rc)
@@ -149,5 +156,5 @@ def effort_change(x: np.ndarray, fs: float, schedule: list[tuple[float, float]],
     win /= win.sum()
     y = np.zeros(n)
     for d in deltas:
-        y += signal.fftconvolve(weights[d], win, mode="same") * versions[d]
+        y += smooth_weights(weights[d], win) * versions[d]
     return y

@@ -133,7 +133,12 @@ def distance_material():
     eff_sched = [(0.0, 0.0), (step, -8.0), (2 * step, 0.0), (3 * step, -12.0), (4 * step, 0.0), (5 * step, -5.0)]
     near = acoustics.at_distance(acoustics.effort_change(dry.audio, FS, eff_sched), FS, [(0.0, 0.08)], cardioid=True)
     effort = add_noise(near, -66.0, 7)
-    return dry, total, sched, card, omni, eff_sched, effort
+    # Same content with the pitch of lower effort as well: 0.25 semitones per dB (half of the low end
+    # of the ~5 Hz/dB reported by Lienard & Di Benedetto 1999; deliberately conservative).
+    dry_f0 = voice.synthesize_f0_schedule(voice.MALE, "speech", SECONDS + 15.0, 211, [(t, 0.25 * d) for t, d in eff_sched])
+    near_f0 = acoustics.at_distance(acoustics.effort_change(dry_f0.audio, FS, eff_sched), FS, [(0.0, 0.08)], cardioid=True)
+    effort_f0 = add_noise(near_f0, -66.0, 7)
+    return dry, total, sched, card, omni, eff_sched, effort, effort_f0
 
 
 def distance_metrics(c, total, sched, x, y, values, light: bool = False) -> dict:
@@ -157,10 +162,10 @@ def distance_metrics(c, total, sched, x, y, values, light: bool = False) -> dict
 
 
 def experiment_b():
-    dry, total, sched, card, omni, eff_sched, effort = distance_material()
+    dry, total, sched, card, omni, eff_sched, effort, effort_f0 = distance_material()
     far_values = [0.08, 0.4, 0.8, 0.25]
     eff_values = [0.0, -8.0, -12.0, -5.0]
-    res = {"cardioide": {}, "omni": {}, "sforzo": {}}
+    res = {"cardioide": {}, "omni": {}, "sforzo": {}, "sforzo_f0": {}}
     configs = {"AVDA distanza, guard 75 %": dict(DIST),
                "AVDA distanza, guard 0 %": dict(DIST, distanceGuard=0.0),
                "AVDA distanza, guard 100 %": dict(DIST, distanceGuard=1.0),
@@ -170,6 +175,8 @@ def experiment_b():
         res["cardioide"][label] = distance_metrics(dry, total, sched, card, y, far_values)
         y, _ = run("avda", effort, s)
         res["sforzo"][label] = distance_metrics(dry, total, eff_sched, effort, y, eff_values)
+        y, _ = run("avda", effort_f0, s)
+        res["sforzo_f0"][label] = distance_metrics(dry, total, eff_sched, effort_f0, y, eff_values)
     y, _ = run("avda", omni, DIST)
     res["omni"]["AVDA distanza, guard 75 %"] = distance_metrics(dry, total, sched, omni, y, far_values)
 
@@ -186,12 +193,14 @@ def experiment_b():
     res["cardioide"][label]["threshold_db"] = thr
     y, _ = run("B", effort, dict(SLOW_COMP, rms=50.0, threshold=thr))
     res["sforzo"][label] = distance_metrics(dry, total, eff_sched, effort, y, eff_values)
+    y, _ = run("B", effort_f0, dict(SLOW_COMP, rms=50.0, threshold=thr))
+    res["sforzo_f0"][label] = distance_metrics(dry, total, eff_sched, effort_f0, y, eff_values)
     return res
 
 
 # --------------------------------------------------------------------------------------------------
 def experiment_c(corpora: dict):
-    dry, total, sched, card, _, eff_sched, effort = distance_material()
+    dry, total, sched, card, _, eff_sched, _, effort = distance_material()
     c = corpora["voce maschile, parlato"]
     out = {}
     for label, extra in (("Broadcast con H/I (default di modo)", {}),
@@ -286,19 +295,26 @@ def write_report(a, b, c, d, started):
                  f"{fmt(m['diff_in_0.25'])} → {fmt(m['diff_out_0.25'])} | {fmt(m['lf_in_0.4'])} → {fmt(m['lf_out_0.4'])} | "
                  f"{fmt(m['pause_rise_0.4'])} / {fmt(m['pause_rise_0.8'])} |")
     L.append("")
-    L.append("### Cambi di sforzo vocale (non devono essere annullati)\n")
-    L.append("Stesso parlante, sempre a 8 cm, che parla più piano di 8 / 12 / 5 dB con l'inclinazione spettrale dello "
-             "sforzo ridotto (0,5 dB di alpha ratio per dB). *Perdita* = frazione del calo di sforzo annullata dal "
-             "processore (0 % = dinamica espressiva intatta, 100 % = appiattita).\n")
-    L.append("| Processore | −8 dB: in → out (perdita) | −12 dB: in → out (perdita) | −5 dB: in → out (perdita) |")
-    L.append("|---|---|---|---|")
-    for k, m in b["sforzo"].items():
-        cells = []
-        for v in (-8.0, -12.0, -5.0):
-            i, o = m[f"diff_in_{v}"], m[f"diff_out_{v}"]
-            cells.append(f"{fmt(i)} → {fmt(o)} ({fmt(100.0 * (1.0 - o / i), 0)} %)")
-        L.append(f"| {k} | " + " | ".join(cells) + " |")
-    L.append("")
+    for key, title, text in (
+            ("sforzo", "Cambi di sforzo vocale, solo inclinazione (non devono essere annullati)",
+             "Stesso parlante, sempre a 8 cm, che parla più piano di 8 / 12 / 5 dB con l'inclinazione spettrale dello "
+             "sforzo ridotto (0,5 dB di alpha ratio per dB) ma **senza** cambiare il pitch: il caso del canto, dove "
+             "l'indizio di pitch non si usa. *Perdita* = frazione del calo di sforzo annullata dal processore "
+             "(0 % = dinamica espressiva intatta, 100 % = appiattita)."),
+            ("sforzo_f0", "Cambi di sforzo vocale, inclinazione e pitch (parlato)",
+             "Stesso contenuto, con anche il pitch che scende di 0,25 semitoni per dB (metà del limite basso dei ~5 Hz/dB "
+             "di Liénard & Di Benedetto 1999: ipotesi prudente).")):
+        L.append(f"### {title}\n")
+        L.append(text + "\n")
+        L.append("| Processore | −8 dB: in → out (perdita) | −12 dB: in → out (perdita) | −5 dB: in → out (perdita) |")
+        L.append("|---|---|---|---|")
+        for k, m in b[key].items():
+            cells = []
+            for v in (-8.0, -12.0, -5.0):
+                i, o = m[f"diff_in_{v}"], m[f"diff_out_{v}"]
+                cells.append(f"{fmt(i)} → {fmt(o)} ({fmt(100.0 * (1.0 - o / i), 0)} %)")
+            L.append(f"| {k} | " + " | ".join(cells) + " |")
+        L.append("")
     L.append("## C. Catena completa (modo Broadcast)\n")
     L.append("| Configurazione | Dispersione sillabe out (dB) | Var. interna (dB) | ΔCVR (dB) | Pause alzate (dB) | Vicino−lontano in → out (media, dB) | Sforzo in → out (media, dB) |")
     L.append("|---|---|---|---|---|---|---|")

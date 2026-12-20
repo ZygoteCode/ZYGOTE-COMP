@@ -127,8 +127,10 @@ private:
     std::atomic<int> distanceCommand { kDistanceNone };
     std::atomic<int> distanceLearnResult { 0 };
     std::atomic<bool> publishedPinned { false };
-    std::atomic<double> publishedLevel { 0.0 }, publishedLevelSlow { 0.0 }, publishedTilt { 0.0 }, publishedDepth { 0.0 };
-    std::atomic<double> restoreLevel { 0.0 }, restoreLevelSlow { 0.0 }, restoreTilt { 0.0 }, restoreDepth { 0.0 };
+    std::atomic<double> publishedLevel { 0.0 }, publishedLevelSlow { 0.0 }, publishedTilt { 0.0 }, publishedDepth { 0.0 },
+        publishedPitch { 0.0 };
+    std::atomic<double> restoreLevel { 0.0 }, restoreLevelSlow { 0.0 }, restoreTilt { 0.0 }, restoreDepth { 0.0 },
+        restorePitch { 0.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteCompProcessor)
 };

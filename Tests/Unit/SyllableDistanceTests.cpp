@@ -362,16 +362,17 @@ namespace
 {
 /** Speech-like stream: syllables with natural level jitter (+-2 dB), short gaps, and a 0.45 s
     phrase pause about every 1.2 s (pauses are what reveal the noise floor to the SNR guards). */
-Signal stream (double seconds, double levelDb, unsigned seed, double tiltDb = 0.0)
+Signal stream (double seconds, double levelDb, unsigned seed, double tiltDb = 0.0, double f0Semitones = 0.0)
 {
     std::mt19937 rng (seed);
     std::uniform_real_distribution<double> jitter (-2.0, 2.0);
     std::uniform_real_distribution<double> pause (0.06, 0.14);
     Signal s;
     double f0 = 140.0, phrase = 0.0;
+    const double f0Scale = std::pow (2.0, f0Semitones / 12.0);
     while ((double) s.size() < seconds * kFs)
     {
-        const auto syl = syllable (levelDb + jitter (rng), f0);
+        const auto syl = syllable (levelDb + jitter (rng), f0 * f0Scale);
         s.insert (s.end(), syl.begin(), syl.end());
         const double g = (phrase > 1.2) ? 0.45 : pause (rng);
         phrase = (phrase > 1.2) ? 0.0 : phrase + kSylS + g;
@@ -508,7 +509,7 @@ TEST_CASE ("Learning the close reference pins it", "[distance]")
     CHECK (proc.getDistanceCompensator().levelReferenceDb() == learned);
     CHECK (proc.getDistanceCompensator().gainDb() > 8.0);
 
-    proc.restoreDistanceReference (-30.0, -32.0, 0.0, 10.0);
+    proc.restoreDistanceReference (-30.0, -32.0, 0.0, 10.0, 5.0);
     CHECK (proc.getDistanceCompensator().levelReferenceDb() == -30.0);
     proc.releaseDistanceReference();
     CHECK_FALSE (proc.getDistanceCompensator().isPinned());
@@ -633,3 +634,29 @@ TEST_CASE ("All v0.2 engines together: block-size invariant and allocation-free"
 
 
 
+
+
+TEST_CASE ("A lower pitch with a level drop is read as effort (speech), not in the Singing mode", "[distance][pitch]")
+{
+    // 10 dB softer, same spectral tilt, pitch 2.5 semitones lower: only the pitch says "effort".
+    const auto normal = stream (5.0, -12.0, 71);
+    const auto soft = stream (6.0, -22.0, 72, 0.0, -2.5);
+    auto x = concat ({ normal, soft });
+    const auto fl = noiseFloor (x.size(), 73, -75.0);
+    for (std::size_t i = 0; i < x.size(); ++i)
+        x[i] += fl[i];
+    const auto c0 = (std::size_t) (2.0 * kFs), c1 = (std::size_t) (5.0 * kFs);
+    const auto s0 = (std::size_t) (8.0 * kFs), s1 = (std::size_t) (11.0 * kFs);
+    const double inDiff = voicedLevel (x, x, c0, c1) - voicedLevel (x, x, s0, s1);
+
+    const auto speech = render ({ x }, distanceOnly());
+    const double speechDiff = voicedLevel (speech.out[0], x, c0, c1) - voicedLevel (speech.out[0], x, s0, s1);
+    auto sung = distanceOnly();
+    sung.mode = AvdaMode::Singing; // pitch follows the melody: the pitch cue is off
+    const auto singing = render ({ x }, sung);
+    const double singingDiff = voicedLevel (singing.out[0], x, c0, c1) - voicedLevel (singing.out[0], x, s0, s1);
+    INFO ("input " << inDiff << " dB, speech output " << speechDiff << " dB, singing output " << singingDiff << " dB");
+    CHECK (speechDiff > 0.6 * inDiff);
+    CHECK (singingDiff < speechDiff - 3.0);
+    CHECK (tel (speech, s1 - 1, kTelDistanceEffort) > 0.6f);
+}

@@ -295,3 +295,35 @@ TEST_CASE ("A learned distance reference is saved and restored with the session"
     processInBlocks (b, makeVoiceLikeNoise (2, 960, 14), 480);
     CHECK_FALSE (b.getMeters().distancePinned.load());
 }
+
+TEST_CASE ("A distance reference saved by v0.2.0 is migrated", "[plugin][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    zygote::ZygoteCompProcessor a;
+    juce::MemoryBlock blob;
+    a.getStateInformation (blob);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+    REQUIRE (xml != nullptr);
+    REQUIRE (xml->getChildByName ("DistanceReference") == nullptr);
+    auto* old = xml->createNewChildElement ("DistanceReference"); // v0.2.0: no levelMedium, no pitch
+    old->setAttribute ("level", -30.0);
+    old->setAttribute ("levelSlow", -24.0);
+    old->setAttribute ("tilt", -27.0);
+    old->setAttribute ("depth", 9.0);
+    juce::MemoryBlock session;
+    juce::AudioProcessor::copyXmlToBinary (*xml, session);
+
+    zygote::ZygoteCompProcessor b;
+    b.setStateInformation (session.getData(), (int) session.getSize());
+    juce::MemoryBlock again;
+    b.getStateInformation (again);
+    auto xml2 = juce::AudioProcessor::getXmlFromBinary (again.getData(), (int) again.getSize());
+    REQUIRE (xml2 != nullptr);
+    const auto* ref = xml2->getChildByName ("DistanceReference");
+    REQUIRE (ref != nullptr);
+    // The v0.2.1 level reference is the vowel-nucleus level: v0.2.0's "levelSlow".
+    CHECK_THAT (ref->getDoubleAttribute ("levelMedium"), Catch::Matchers::WithinAbs (-24.0, 1.0e-9));
+    CHECK_THAT (ref->getDoubleAttribute ("levelSlow"), Catch::Matchers::WithinAbs (-24.0, 1.0e-9));
+    CHECK_THAT (ref->getDoubleAttribute ("tilt"), Catch::Matchers::WithinAbs (-27.0, 1.0e-9));
+    CHECK_FALSE (ref->hasAttribute ("pitch")); // no pitch reference: the pitch cue stays off until the next Learn
+}
