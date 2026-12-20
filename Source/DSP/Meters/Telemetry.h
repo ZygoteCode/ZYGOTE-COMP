@@ -24,13 +24,18 @@ enum TelemetryColumn : int
     kTelPhraseLevel,     // dB, gated phrase level
     kTelTotalGain,       // dB, applied broadband gain incl. Amount, lift and makeup
     kTelDensity,         // 0..1 transient density
+    kTelSyllableGain,    // dB, syllable-synchronous gain (before Amount)
+    kTelNucleus,         // 0 / 1, inside a syllable nucleus
+    kTelDistanceGain,    // dB, distance compensation gain (before Amount)
+    kTelDistanceEffort,  // 0..1, vocal-effort evidence of the current level deficit
     kTelNumColumns
 };
 
 inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "gr_leveler", "gr_peak", "gr_broadband", "lift", "gr_sibilance", "gr_plosive",
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
-    "leveler_level", "floor", "phrase_level", "total_gain", "density"
+    "leveler_level", "floor", "phrase_level", "total_gain", "density",
+    "syllable_gain", "nucleus", "distance_gain", "distance_effort"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */
@@ -54,6 +59,17 @@ struct BlockTelemetry
     float phraseLevelDb  = -120.0f;
     float autoGainDb     = 0.0f;
     bool  active         = false;
+
+    // H / I engines (values before the global Amount)
+    float syllableGainDb    = 0.0f;   // last sample
+    float syllableGainMinDb = 0.0f;   // block extremes, for the bidirectional meter
+    float syllableGainMaxDb = 0.0f;
+    int   syllablesFinished = 0;      // syllables completed in this block
+    bool  nucleus           = false;  // last sample
+    float distanceGainDb    = 0.0f;   // last sample
+    float distanceEffort    = 0.0f;   // last sample
+    float distanceDeficitDb = 0.0f;   // last sample
+    bool  distancePinned    = false;
 };
 
 } // namespace zygote::dsp

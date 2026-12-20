@@ -138,7 +138,14 @@ bool configureAvda (const Options& o, dsp::AvdaParameters& p, double& frozenGr, 
         { "deEss", &p.deEssDb },          { "sibFreq", &p.sibilanceFreqHz },   { "plosive", &p.plosive },
         { "plosiveCut", &p.plosiveCutDb }, { "plosiveFreq", &p.plosiveFreqHz }, { "memory", &p.phraseMemory },
         { "lift", &p.liftDb },            { "hpf", &p.sidechainHpfHz },        { "inputGain", &p.inputGainDb },
-        { "outputGain", &p.outputGainDb }, { "mix", &p.mix },                  { "frozenGr", &frozenGr } };
+        { "outputGain", &p.outputGainDb }, { "mix", &p.mix },                  { "frozenGr", &frozenGr },
+        { "syllable", &p.syllable },      { "syllableTarget", &p.syllableTarget },
+        { "syllableBoost", &p.syllableMaxBoostDb }, { "syllableCut", &p.syllableMaxCutDb },
+        { "syllableSpeed", &p.syllableSpeedMs }, { "syllableSensitivity", &p.syllableSensitivityDb },
+        { "syllableTolerance", &p.syllableToleranceDb }, { "distance", &p.distance },
+        { "distanceMaxGain", &p.distanceMaxGainDb }, { "distanceResponse", &p.distanceResponseS },
+        { "distanceGuard", &p.distanceGuard }, { "proximity", &p.proximityRestore },
+        { "lookahead", &p.lookaheadMs } };
     for (const auto& [k, v] : o.sets)
     {
         if (k == "defaults")
@@ -165,6 +172,7 @@ bool configureAvda (const Options& o, dsp::AvdaParameters& p, double& frozenGr, 
         }
         if (k == "drive") { p.drive = std::strtod (v.c_str(), nullptr); continue; }
         if (k == "bypass") { p.bypass = std::atoi (v.c_str()) != 0; continue; }
+        if (k == "syllableContext") { p.syllableContext = std::atoi (v.c_str()); continue; }
         const auto f = fields.find (k);
         if (f == fields.end()) { error = "unknown AVDA setting " + k; return false; }
         *f->second = std::strtod (v.c_str(), nullptr);
@@ -182,7 +190,14 @@ std::string avdaJson (const dsp::AvdaParameters& p, double frozenGr)
       << ",\"plosiveCut\":" << p.plosiveCutDb << ",\"plosiveFreq\":" << p.plosiveFreqHz << ",\"memory\":" << p.phraseMemory
       << ",\"lift\":" << p.liftDb << ",\"hpf\":" << p.sidechainHpfHz << ",\"autoGain\":" << (p.autoGain ? 1 : 0)
       << ",\"inputGain\":" << p.inputGainDb << ",\"outputGain\":" << p.outputGainDb << ",\"mix\":" << p.mix
-      << ",\"bypass\":" << (p.bypass ? 1 : 0) << ",\"frozenGr\":" << frozenGr << "}";
+      << ",\"bypass\":" << (p.bypass ? 1 : 0) << ",\"frozenGr\":" << frozenGr
+      << ",\"syllable\":" << p.syllable << ",\"syllableTarget\":" << p.syllableTarget
+      << ",\"syllableBoost\":" << p.syllableMaxBoostDb << ",\"syllableCut\":" << p.syllableMaxCutDb
+      << ",\"syllableSpeed\":" << p.syllableSpeedMs << ",\"syllableSensitivity\":" << p.syllableSensitivityDb
+      << ",\"syllableContext\":" << p.syllableContext << ",\"syllableTolerance\":" << p.syllableToleranceDb
+      << ",\"distance\":" << p.distance << ",\"distanceMaxGain\":" << p.distanceMaxGainDb
+      << ",\"distanceResponse\":" << p.distanceResponseS << ",\"distanceGuard\":" << p.distanceGuard
+      << ",\"proximity\":" << p.proximityRestore << ",\"lookahead\":" << p.lookaheadMs << "}";
     return j.str();
 }
 
@@ -260,8 +275,10 @@ int main (int argc, char** argv)
                 return 1;
             }
             std::ofstream meta (o.telemetry + ".json");
+            // With lookahead the output (and the gain columns) lag the input and the analysis
+            // columns by latency_samples.
             meta << "{\"dsp_version\":\"" << dsp::DspInfo::versionString() << "\",\"processor\":\"avda\",\"sample_rate\":"
-                 << audio.sampleRate << ",\"columns\":[";
+                 << audio.sampleRate << ",\"latency_samples\":" << avda.getLatencySamples() << ",\"columns\":[";
             for (int c = 0; c < dsp::kTelNumColumns; ++c)
                 meta << (c ? "," : "") << "\"" << dsp::kTelemetryNames[(std::size_t) c] << "\"";
             meta << "],\"settings\":" << avdaJson (params, frozenGr) << "}\n";

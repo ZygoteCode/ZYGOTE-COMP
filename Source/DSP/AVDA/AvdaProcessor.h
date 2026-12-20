@@ -1,10 +1,13 @@
 #pragma once
 
 #include "DSP/AVDA/AvdaParameters.h"
+#include "DSP/AVDA/DistanceCompensator.h"
 #include "DSP/AVDA/EventDetectors.h"
 #include "DSP/AVDA/LevelingEngine.h"
 #include "DSP/AVDA/PhraseMemory.h"
+#include "DSP/AVDA/SyllableLeveler.h"
 #include "DSP/AVDA/VoiceAnalyzer.h"
+#include "DSP/Core/DelayLine.h"
 #include "DSP/Meters/Telemetry.h"
 #include "DSP/Spectral/Svf.h"
 
@@ -17,16 +20,19 @@ namespace zygote::dsp
 
     Signal flow and equations: docs/DSP_MATHEMATICS.md, docs/ARCHITECTURE.md section 2.
     Real-time contract: no allocation, no locks, no I/O, no virtual calls per sample; every
-    state is preallocated for up to kMaxChannels channels. Output does not depend on how the host
-    partitions the stream into blocks (control-rate ticks follow a global sample counter).
-    Latency: 0 samples. */
+    state is preallocated for up to kMaxChannels channels (delay lines in prepare()). Output does
+    not depend on how the host partitions the stream into blocks (control-rate ticks follow a
+    global sample counter).
+    Latency: 0 samples by default; with the optional lookahead, round(lookaheadMs * fs / 1000)
+    samples, reported by getLatencySamples() (dry, mix and bypass paths are delayed alike). */
 class AvdaProcessor
 {
 public:
     static constexpr int kMaxChannels = 2;
     static constexpr int kControlInterval = 16;
+    static constexpr double kMaxLookaheadMs = 40.0;
 
-    void prepare (double sampleRate, int maxBlockSize, int numChannels) noexcept;
+    void prepare (double sampleRate, int maxBlockSize, int numChannels);
     void reset() noexcept;
 
     /** Sets new parameter targets; continuous values are smoothed internally. RT-safe. */
@@ -44,7 +50,18 @@ public:
     [[nodiscard]] VoiceAnalyzer& getVoiceAnalyzer() noexcept { return analyzer; }
     /** Clears the accumulated statistics (call while not processing, e.g. from prepare/reset). */
     void resetVoiceStatistics() noexcept { analyzer.reset(); }
-    [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
+    /** Current processing latency (the lookahead), in samples. */
+    [[nodiscard]] int getLatencySamples() const noexcept { return lookahead; }
+
+    /** Distance compensation references (audio thread only; the plugin relays requests). */
+    bool learnDistanceReference() noexcept { return distanceEngine.learnReference(); }
+    void restoreDistanceReference (double level, double tilt, double depth) noexcept
+    {
+        distanceEngine.setPinnedReferences (level, tilt, depth);
+    }
+    void releaseDistanceReference() noexcept { distanceEngine.unpin(); }
+    [[nodiscard]] const DistanceCompensator& getDistanceCompensator() const noexcept { return distanceEngine; }
+    [[nodiscard]] const SyllableLeveler& getSyllableLeveler() const noexcept { return syllableEngine; }
 
     /** Measurement hook (MEASUREMENT_PROTOCOL 4.5/4.7): forces a constant broadband gain
         reduction and disables every adaptive gain so the static audio path can be measured.
@@ -68,12 +85,17 @@ private:
     {
         Svf vlf, lo, body, sib, hi, sidechainHpf, peakHpf;
         Svf kShelfIn, kRlbIn, kShelfOut, kRlbOut;
+        LowShelf proximityShelf;
+        // Lookahead: the audio path reads delayed copies of the analysed signals.
+        DelayLine dRaw, dIn, dSib, dLo;
     };
 
     void controlTick() noexcept;
     void updateFilters (bool force) noexcept;
     void applyTargetsToSmoothers() noexcept;
     void snapSmoothers() noexcept;
+    void setLookaheadSamples (int samples) noexcept;
+    [[nodiscard]] double readDelayed (const DelayLine& line) const noexcept;
 
     double fs = 48000.0;
     int preparedChannels = 2;
@@ -131,6 +153,21 @@ private:
     // Auto gain (loudness-based make-up, K-weighting approximation, gated, tau = 10 s).
     double eKIn = 0.0, eKOut = 0.0, aAutoGain = 0.0, autoGainDb = 0.0, autoGainLin = 1.0;
     bool autoGainWasOn = false;
+
+    // H — syllable-synchronous gain, I — distance compensation.
+    SyllableLeveler syllableEngine;
+    SyllableLeveler::Config syllableConfig {};
+    DistanceCompensator distanceEngine;
+    DistanceCompensator::Config distanceConfig {};
+    OnePole eBodySyl, eHiSyl;   // 15 ms vocalic / HF envelopes for nucleus detection
+    OnePole eLoudness;          // 10 ms K-weighted short-term loudness proxy
+    double appliedToneDb = 0.0;
+
+    // Lookahead (0 = off): delay of the audio path, crossfaded when it changes, and hold-average
+    // shaping of every reduction demand so that it is in place when the event reaches the output.
+    int maxLookahead = 0, lookahead = 0, lookaheadFrom = 0;
+    double lookaheadFade = 1.0, lookaheadFadeStep = 0.0;
+    HoldAverage holdBroadband, holdSibilance, holdPlosive;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;

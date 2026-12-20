@@ -67,21 +67,25 @@ AvdaParameters modeDefaults (AvdaMode mode) noexcept
             p.ratio = 3.0; p.kneeDb = 10.0; p.attackMs = 10.0; p.releaseMs = 160.0; p.peakCeilingDb = 12.0;
             p.articulation = 0.6; p.sibilance = 0.8; p.deEssDb = 3.0; p.plosive = 1.0; p.plosiveCutDb = 9.0;
             p.phraseMemory = 0.8; p.liftDb = 4.0;
+            p.syllable = 0.2; p.syllableMaxCutDb = 4.0;
             break;
         case AvdaMode::Broadcast:
             p.ratio = 4.0; p.kneeDb = 6.0; p.attackMs = 5.0; p.releaseMs = 100.0; p.peakCeilingDb = 8.0;
             p.articulation = 0.4; p.sibilance = 0.8; p.deEssDb = 4.0; p.plosive = 0.9; p.plosiveCutDb = 9.0;
             p.phraseMemory = 0.6; p.liftDb = 6.0;
+            p.syllable = 0.3; p.distance = 0.4; p.proximityRestore = 0.3;
             break;
         case AvdaMode::Singing:
             p.ratio = 2.5; p.kneeDb = 10.0; p.attackMs = 15.0; p.releaseMs = 200.0; p.peakCeilingDb = 16.0;
             p.articulation = 0.7; p.sibilance = 0.7; p.deEssDb = 2.0; p.plosive = 0.6; p.plosiveCutDb = 6.0;
             p.phraseMemory = 0.8; p.liftDb = 0.0;
+            p.syllable = 0.15; p.syllableSpeedMs = 20.0; p.syllableSensitivityDb = 5.0;
             break;
         case AvdaMode::PowerVocal:
             p.ratio = 5.0; p.kneeDb = 6.0; p.attackMs = 4.0; p.releaseMs = 80.0; p.peakCeilingDb = 10.0;
             p.articulation = 0.5; p.sibilance = 0.7; p.deEssDb = 3.0; p.plosive = 0.7; p.plosiveCutDb = 6.0;
             p.phraseMemory = 0.4; p.liftDb = 0.0;
+            p.syllable = 0.25; p.syllableMaxCutDb = 8.0;
             break;
         case AvdaMode::Transparent:
             p.ratio = 3.0; p.kneeDb = 6.0; p.attackMs = 8.0; p.releaseMs = 120.0; p.peakCeilingDb = 14.0;

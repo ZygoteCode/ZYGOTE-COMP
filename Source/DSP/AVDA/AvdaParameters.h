@@ -51,6 +51,26 @@ struct AvdaParameters
     CharacterType character = CharacterType::Off; // optional colouration, off by default
     double drive           = 0.0;     // 0..1
 
+    // H — Syllable-Synchronous Gain (DSP_MATHEMATICS section 11). Off by default.
+    double syllable              = 0.0;   // 0..1, fraction of the syllable-level deviation corrected
+    double syllableTarget        = 0.5;   // 0..1, quantile of recent syllable levels used as target
+    double syllableMaxBoostDb    = 6.0;   // 0..12
+    double syllableMaxCutDb      = 6.0;   // 0..12
+    double syllableSpeedMs       = 10.0;  // 2..50, transition time constant
+    double syllableSensitivityDb = 4.0;   // 2..12, nucleus dip/rise hysteresis
+    int    syllableContext       = 9;     // 3..25 syllables
+    double syllableToleranceDb   = 1.0;   // 0..6, deviations kept as natural stress contrast
+
+    // I — Distance Compensation (DSP_MATHEMATICS section 12). Off by default.
+    double distance            = 0.0;     // 0..1
+    double distanceMaxGainDb   = 12.0;    // 0..18
+    double distanceResponseS   = 1.0;     // 0.2..5
+    double distanceGuard       = 0.75;    // 0..1, protection of deliberate vocal-effort changes
+    double proximityRestore    = 0.0;     // 0..1, low-frequency restoration per dB of distance gain
+
+    // Optional lookahead (DSP_MATHEMATICS section 13): 0 = zero latency (default).
+    double lookaheadMs         = 0.0;     // 0..40
+
     double inputGainDb     = 0.0;
     double outputGainDb    = 0.0;
     double mix             = 1.0;     // 0..1

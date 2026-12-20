@@ -24,13 +24,18 @@ namespace
     constexpr double kGainTauS     = 0.010;
     constexpr double kBypassFadeS  = 0.020;
     constexpr double kFastEnvelopeS = 0.005; // common time constant of the fast band envelopes
+    constexpr double kSyllableEnvelopeS = 0.015; // nucleus detection: smooths F0 ripple, keeps 2-8 Hz
+    constexpr double kLoudnessS = 0.010;         // short-term loudness proxy (DSP_MATHEMATICS 11.2)
+    constexpr double kProximityShelfHz = 200.0;
+    constexpr double kProximityShelfQ = 0.5;
+    constexpr double kLookaheadFadeS = 0.020;
 
     double slopeFromRatio (double r) noexcept { return 1.0 - 1.0 / std::max (r, 1.0); }
     double ratioFromSlope (double s) noexcept { return 1.0 / (1.0 - std::clamp (s, 0.0, 0.999999)); }
 } // namespace
 
 //==================================================================================================
-void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numChannels) noexcept
+void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numChannels)
 {
     fs = (sampleRate > 0.0) ? sampleRate : 48000.0;
     preparedChannels = std::clamp (numChannels, 1, kMaxChannels);
@@ -48,6 +53,9 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     eVlfSlow.setTimeConstant (0.300, fs);
     eHiSlow.setTimeConstant (0.080, fs);
     eShortTerm.setTimeConstant (0.030, fs);
+    eBodySyl.setTimeConstant (kSyllableEnvelopeS, fs);
+    eHiSyl.setTimeConstant (kSyllableEnvelopeS, fs);
+    eLoudness.setTimeConstant (kLoudnessS, fs);
 
     phrase.prepare (fs);
     articulationDetector.prepare (fs);
@@ -56,14 +64,55 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     leveler.prepare (fs);
     peak.prepare (fs);
     analyzer.prepare (fs, kControlInterval);
+    syllableEngine.prepare (fs);
+    distanceEngine.prepare (fs);
     for (auto& cs : character)
         cs.prepare (fs);
+
+    // Lookahead buffers: the only allocations of the processor, made here and never in process().
+    maxLookahead = (int) std::ceil (kMaxLookaheadMs * 1.0e-3 * fs);
+    for (auto& s : ch)
+    {
+        s.dRaw.prepare (maxLookahead);
+        s.dIn.prepare (maxLookahead);
+        s.dSib.prepare (maxLookahead);
+        s.dLo.prepare (maxLookahead);
+    }
+    holdBroadband.prepare (maxLookahead);
+    holdSibilance.prepare (maxLookahead);
+    holdPlosive.prepare (maxLookahead);
+    lookaheadFadeStep = 1.0 / (kLookaheadFadeS * fs);
+    lookahead = lookaheadFrom = 0;
+    lookaheadFade = 1.0;
 
     cachedAttackMs = cachedReleaseMs = cachedRmsMs = cachedMemTau = cachedPeakAttack = -1.0;
     prepared = true;
     applyTargetsToSmoothers();
     snapSmoothers();
     reset();
+    setLookaheadSamples ((int) std::lround (target.lookaheadMs * 1.0e-3 * fs));
+    lookaheadFrom = lookahead;
+    lookaheadFade = 1.0; // a freshly prepared processor starts at its latency, no fade
+}
+
+void AvdaProcessor::setLookaheadSamples (int samples) noexcept
+{
+    const int d = std::clamp (samples, 0, maxLookahead);
+    if (d == lookahead)
+        return;
+    lookaheadFrom = lookahead;
+    lookahead = d;
+    lookaheadFade = 0.0;
+    holdBroadband.setWindow (d);
+    holdSibilance.setWindow (d);
+    holdPlosive.setWindow (d);
+}
+
+double AvdaProcessor::readDelayed (const DelayLine& line) const noexcept
+{
+    if (lookaheadFade >= 1.0)
+        return line.read (lookahead);
+    return line.read (lookaheadFrom) + lookaheadFade * (line.read (lookahead) - line.read (lookaheadFrom));
 }
 
 void AvdaProcessor::reset() noexcept
@@ -72,11 +121,16 @@ void AvdaProcessor::reset() noexcept
     {
         s.vlf.reset(); s.lo.reset(); s.body.reset(); s.sib.reset(); s.hi.reset(); s.sidechainHpf.reset(); s.peakHpf.reset();
         s.kShelfIn.reset(); s.kRlbIn.reset(); s.kShelfOut.reset(); s.kRlbOut.reset();
+        s.proximityShelf.setParameters (kProximityShelfHz, kProximityShelfQ, 0.0, fs);
+        s.proximityShelf.reset();
+        s.dRaw.reset(); s.dIn.reset(); s.dSib.reset(); s.dLo.reset();
     }
     updateFilters (true);
+    appliedToneDb = 0.0;
 
     eVlfFast.reset(); eBodyFast.reset(); eSibFast.reset(); eHiFast.reset();
     eVlfSlow.reset(); eHiSlow.reset(); eShortTerm.reset();
+    eBodySyl.reset(); eHiSyl.reset(); eLoudness.reset();
 
     phrase.reset();
     articulationDetector.reset();
@@ -84,6 +138,13 @@ void AvdaProcessor::reset() noexcept
     plosiveDetector.reset();
     leveler.reset();
     peak.reset();
+    syllableEngine.reset();
+    distanceEngine.reset(); // keeps a pinned (learned) reference
+    holdBroadband.reset();
+    holdSibilance.reset();
+    holdPlosive.reset();
+    lookaheadFrom = lookahead;
+    lookaheadFade = 1.0;
     for (auto& cs : character)
         cs.reset();
 
@@ -138,6 +199,36 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
     target.drive           = clamp01 (p.drive);
     target.character       = (static_cast<int> (p.character) < static_cast<int> (CharacterType::Count)) ? p.character
                                                                                                          : CharacterType::Off;
+    target.syllable              = clamp01 (p.syllable);
+    target.syllableTarget        = clamp01 (p.syllableTarget);
+    target.syllableMaxBoostDb    = std::clamp (p.syllableMaxBoostDb, 0.0, 18.0);
+    target.syllableMaxCutDb      = std::clamp (p.syllableMaxCutDb, 0.0, 18.0);
+    target.syllableSpeedMs       = std::clamp (p.syllableSpeedMs, 1.0, 200.0);
+    target.syllableSensitivityDb = std::clamp (p.syllableSensitivityDb, 1.0, 20.0);
+    target.syllableContext       = std::clamp (p.syllableContext, 3, SyllableLeveler::kMaxContext);
+    target.syllableToleranceDb   = std::clamp (p.syllableToleranceDb, 0.0, 12.0);
+    target.distance              = clamp01 (p.distance);
+    target.distanceMaxGainDb     = std::clamp (p.distanceMaxGainDb, 0.0, 24.0);
+    target.distanceResponseS     = std::clamp (p.distanceResponseS, 0.05, 30.0);
+    target.distanceGuard         = clamp01 (p.distanceGuard);
+    target.proximityRestore      = clamp01 (p.proximityRestore);
+    target.lookaheadMs           = std::clamp (p.lookaheadMs, 0.0, kMaxLookaheadMs);
+
+    syllableConfig.amount           = target.syllable;
+    syllableConfig.target           = target.syllableTarget;
+    syllableConfig.maxBoostDb       = target.syllableMaxBoostDb;
+    syllableConfig.maxCutDb         = target.syllableMaxCutDb;
+    syllableConfig.transitionS      = target.syllableSpeedMs * 1.0e-3;
+    syllableConfig.sensitivityDb    = target.syllableSensitivityDb;
+    syllableConfig.contextSyllables = target.syllableContext;
+    syllableConfig.toleranceDb      = target.syllableToleranceDb;
+    distanceConfig.amount           = target.distance;
+    distanceConfig.maxGainDb        = target.distanceMaxGainDb;
+    distanceConfig.responseS        = target.distanceResponseS;
+    distanceConfig.guard            = target.distanceGuard;
+    distanceConfig.proximity        = target.proximityRestore;
+    if (prepared)
+        setLookaheadSamples ((int) std::lround (target.lookaheadMs * 1.0e-3 * fs));
 
     strategyTarget = strategyFor (target.mode);
     applyTargetsToSmoothers();
@@ -267,6 +358,15 @@ void AvdaProcessor::controlTick() noexcept
     aPeakRelease = onePoleCoefficient (s.peakReleaseMs * 1.0e-3 * (1.0 + sDensityBeta.current * density), fs);
     leveler.setFreeze (lastFreeze);
 
+    // Proximity restoration shelf follows the distance gain at control rate (0 dB = identity).
+    const double toneDb = (frozenGrDb >= 0.0) ? 0.0 : amount.current * distanceEngine.toneGainDb (distanceConfig.proximity);
+    if (std::abs (toneDb - appliedToneDb) > 0.01 || (toneDb == 0.0 && appliedToneDb != 0.0))
+    {
+        for (auto& c : ch)
+            c.proximityShelf.setParameters (kProximityShelfHz, kProximityShelfQ, toneDb, fs);
+        appliedToneDb = toneDb;
+    }
+
     if (tickSamples > 0)
     {
         const double inv = 1.0 / tickSamples;
@@ -298,13 +398,15 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
 
     block = {};
     double sumInSq = 0.0, sumOutSq = 0.0, liftSum = 0.0;
+    double syllableMin = 1.0e30, syllableMax = -1.0e30;
+    int syllablesFinished = 0;
     const double invC = 1.0 / C;
     const bool autoGainOn = target.autoGain;
     if (autoGainOn && ! autoGainWasOn)
     {
         for (auto& s : ch)
         {
-            s.kShelfIn.reset(); s.kRlbIn.reset(); s.kShelfOut.reset(); s.kRlbOut.reset();
+            s.kShelfOut.reset(); s.kRlbOut.reset();
         }
         eKIn = eKOut = 0.0;
         autoGainDb = 0.0;
@@ -327,15 +429,17 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         else if (bypassMix > bypassTarget)
             bypassMix = std::max (bypassTarget, bypassMix - bypassStep);
 
-        //-- 1. band analysis -----------------------------------------------------------------
-        // Removal components are built as complements of the opposite band (DSP_MATHEMATICS 3.4):
+        //-- 1. band analysis ------------------------------------------------------------------
+        // The analysis runs on the undelayed input: with lookahead the sidechain leads the audio
+        // path by the latency. Removal components are built as complements of the opposite band
+        // (DSP_MATHEMATICS 3.4):
         //   dLo = x - HP_fp(x) = lp + k bp   ("everything below f_p")
         //   dHi = x - LP_3k(x) = hp + k bp   ("everything above 3 kHz")
         // so that x - m d = (1 - m) x + m HP(x) never exceeds unity gain. Subtracting a fraction of
         // the low-pass output itself (x - m LP(x)) boosts the region above the cutoff, where the
         // low-pass output is phase-inverted (found by measurement: +1.8 dB at the cutoff for m = 1).
         double u[kMaxChannels] {}, x[kMaxChannels] {}, dLo[kMaxChannels] {}, sib[kMaxChannels] {}, dHi[kMaxChannels] {};
-        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0;
+        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0, pK = 0.0;
         for (int c = 0; c < C; ++c)
         {
             auto& s = ch[(std::size_t) c];
@@ -347,13 +451,17 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             sib[c]            = s.sib.process (x[c]).bpNormalised;
             const auto hiOut  = s.hi.process (x[c]);
             dHi[c]            = x[c] - hiOut.lp;
+            // K-weighting approximation: loudness proxy of the syllable and distance engines and
+            // input measurement of the auto gain.
+            const double kx = s.kRlbIn.process (x[c] + (kKShelfGain - 1.0) * s.kShelfIn.process (x[c]).hp).hp;
             pX += x[c] * x[c];
             pVlf += vlf * vlf;
             pBody += body * body;
             pSib += sib[c] * sib[c];
             pHi += hiOut.hp * hiOut.hp;
+            pK += kx * kx;
         }
-        pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC;
+        pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pK *= invC;
 
         const double lVlfF = powerToDb (eVlfFast.process (pVlf));
         const double lVlfS = powerToDb (eVlfSlow.process (pVlf));
@@ -362,6 +470,9 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         const double lHiF  = powerToDb (eHiFast.process (pHi));
         const double lHiS  = powerToDb (eHiSlow.process (pHi));
         const double lSt   = powerToDb (eShortTerm.process (pX));
+        const double lBodySyl = powerToDb (eBodySyl.process (pBody));
+        const double lHiSyl   = powerToDb (eHiSyl.process (pHi));
+        const double lLoud    = powerToDb (eLoudness.process (pK));
 
         //-- 2. phrase memory and event detectors ---------------------------------------------
         // The phrase level integrates the previous sample's sidechain power (one-sample lag)
@@ -373,6 +484,19 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         const double cS = sibilanceDetector.process (lSib, lBody, pm.floorDb, pm.phraseBodyDb, pm.established, deEss.current);
         const double cP = plosiveDetector.process (lVlfF, lVlfS, lBody, pm.floorDb, plosiveCut.current);
 
+        //-- 2b. H syllable-synchronous gain, I distance compensation ------------------------
+        // Both are gains composed in dB before the leveler (DSP_MATHEMATICS 11, 12): the leveler,
+        // the peak engine and the safety limiter see the signal as these engines have shaped it.
+        const double voiced = smoothstep (lBodySyl - lHiSyl, -3.0, 3.0);
+        const double gSyl = syllableEngine.process ({ lBodySyl, lLoud, voiced, pm.floorDb, pm.active, pm.lowLevel, cP },
+                                                    syllableConfig);
+        distanceEngine.process ({ pm.active, pm.lowLevel, voiced, pK, pBody, pHi, lBodySyl, pm.floorDb }, distanceConfig);
+        const double gDist = distanceEngine.gainDb();
+        const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
+        const double gPrePower = dbToPower (gPre);
+        if (syllableEngine.syllableFinished())
+            ++syllablesFinished;
+
         //-- 3. composite sidechains ----------------------------------------------------------
         const double mP = plosive.current * cP;
         const double mS = sibilance.current * cS;
@@ -380,16 +504,21 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
 
         // Split-band cuts are known at this point; the safety limiter is referred to the signal
         // that will actually be output (after the de-ess and plosive cuts), so a pop already
-        // removed by the dynamic low-shelf does not also trigger broadband limiting.
+        // removed by the dynamic low-shelf does not also trigger broadband limiting. The audio
+        // path is delayed by the lookahead, so it receives hold-averaged cuts that are in place
+        // when the event arrives (identity without lookahead).
         const double a = amount.current;
         double sibCutDb = sibilanceDetector.cutDemandDb(), loCutDb = plosiveDetector.cutDemandDb();
         if (frozenGrDb >= 0.0)
             sibCutDb = loCutDb = 0.0;
-        const double cutSib = 1.0 - dbToAmplitude (-a * sibCutDb);
-        const double cutLo  = 1.0 - dbToAmplitude (-a * loCutDb);
+        const double sibCutAudioDb = holdSibilance.process (sibCutDb);
+        const double loCutAudioDb  = holdPlosive.process (loCutDb);
+        const double cutSibNow = 1.0 - dbToAmplitude (-a * sibCutDb);
+        const double cutLoNow  = 1.0 - dbToAmplitude (-a * loCutDb);
+        const double cutSib    = 1.0 - dbToAmplitude (-a * sibCutAudioDb);
+        const double cutLo     = 1.0 - dbToAmplitude (-a * loCutAudioDb);
 
         double pLev = 0.0, peakMasked = 0.0, peakFull = 0.0;
-        double yPre[kMaxChannels] {};
         for (int c = 0; c < C; ++c)
         {
             const double sLev = ch[(std::size_t) c].sidechainHpf.process (x[c] - mP * dLo[c] - mH * dHi[c]).hp;
@@ -400,8 +529,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             peakMasked = std::max (peakMasked, std::abs (sPk));
             // De-ess: bell cut (|H| <= 1). Plosive: crossfade towards HP_fp(x), a low shelf with
             // DC gain 1 - cutLo and no bump.
-            yPre[c] = x[c] - cutSib * sib[c] - cutLo * dLo[c];
-            peakFull = std::max (peakFull, std::abs (yPre[c]));
+            peakFull = std::max (peakFull, std::abs (x[c] - cutSibNow * sib[c] - cutLoNow * dLo[c]));
         }
         pLev *= invC;
 
@@ -409,25 +537,27 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         const double T = threshold.current;
         // Freeze reaches the mode's full strength at 50 % Phrase Memory; applied at control rate.
         lastFreeze = sFreeze.current * std::min (1.0, 2.0 * phraseMemory.current) * std::max (pm.active ? 0.0 : 1.0, pm.lowLevel);
-        const double grRaw = leveler.process (pLev, { T, ratioFromSlope (slope.current), knee.current,
-                                                      sMemoryGate.current * phraseMemory.current });
+        const double grRaw = leveler.process (pLev * gPrePower, { T, ratioFromSlope (slope.current), knee.current,
+                                                                  sMemoryGate.current * phraseMemory.current });
         const double relief = sRelief.current * articulation.current * cA * std::min (grRaw, sReliefMax.current);
         const double grLev = grRaw - relief;
 
         const double peakThreshold = T + ceiling.current + sAllowance.current * articulation.current * cA;
-        const double grPk = peak.process (amplitudeToDb (peakMasked) - grLev, peakThreshold,
+        const double grPk = peak.process (amplitudeToDb (peakMasked) + gPre - grLev, peakThreshold,
                                           ratioFromSlope (sPeakSlope.current), sPeakKnee.current,
-                                          amplitudeToDb (peakFull) - grLev, T + ceiling.current + sSafety.current,
+                                          amplitudeToDb (peakFull) + gPre - grLev, T + ceiling.current + sSafety.current,
                                           aPeakRelease);
 
         //-- 5. lift ---------------------------------------------------------------------------
+        // Lift fills only the deficit that distance compensation left, and the two upward gains
+        // share one SNR guard.
         const double uMax = liftMax.current;
         if (uMax > 1.0e-6 && pm.established)
         {
             if (pm.active && pm.lowLevel < 0.5)
             {
-                const double snrRoom = std::max (0.0, pm.phraseDb - pm.floorDb - kLiftSnrDb);
-                const double demand = std::clamp (sLiftAlpha.current * (T - pm.phraseDb), 0.0, std::min (uMax, snrRoom));
+                const double snrRoom = std::max (0.0, pm.phraseDb - pm.floorDb - kLiftSnrDb - gDist);
+                const double demand = std::clamp (sLiftAlpha.current * (T - (pm.phraseDb + gDist)), 0.0, std::min (uMax, snrRoom));
                 lift = demand + aLift * (lift - demand);
             }
             lift = std::min (lift, uMax);
@@ -439,39 +569,53 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
 
         //-- 6. coordination -------------------------------------------------------------------
         double grBroadband = softBudget (grLev + grPk, kBudgetDb, kBudgetKneeDb);
+        double grAudio = holdBroadband.process (grBroadband);
         double liftNow = lift;
-        double gainDb = a * (liftNow - grBroadband);
+        double gainDb = a * (gPre + liftNow - grAudio);
         if (frozenGrDb >= 0.0)
         {
-            grBroadband = frozenGrDb;
+            grBroadband = grAudio = frozenGrDb;
             liftNow = 0.0;
             gainDb = -frozenGrDb;
         }
         const double gBroadband = dbToAmplitude (gainDb);
         const double makeup = autoGainOn ? autoGainLin : 1.0;
 
-        //-- 7. audio path, mix, output, bypass -------------------------------------------------
-        double kIn = 0.0, kOut = 0.0;
+        //-- 7. audio path (delayed by the lookahead), mix, output, bypass ----------------------
+        const bool delayed = lookahead > 0 || lookaheadFade < 1.0;
+        double kOut = 0.0;
         for (int c = 0; c < C; ++c)
         {
             auto& s = ch[(std::size_t) c];
-            double y = gBroadband * yPre[c];
+            s.dRaw.push (u[c]);
+            s.dIn.push (x[c]);
+            s.dSib.push (sib[c]);
+            s.dLo.push (dLo[c]);
+            double uA = u[c], xA = x[c], sibA = sib[c], loA = dLo[c];
+            if (delayed)
+            {
+                uA = readDelayed (s.dRaw);
+                xA = readDelayed (s.dIn);
+                sibA = readDelayed (s.dSib);
+                loA = readDelayed (s.dLo);
+            }
+            // Proximity restoration shelf: exact identity at 0 dB.
+            const double yPre = s.proximityShelf.process (xA - cutSib * sibA - cutLo * loA);
+            double y = gBroadband * yPre;
             if (autoGainOn)
             {
-                const double kx = s.kRlbIn.process (x[c] + (kKShelfGain - 1.0) * s.kShelfIn.process (x[c]).hp).hp;
                 const double ky = s.kRlbOut.process (y + (kKShelfGain - 1.0) * s.kShelfOut.process (y).hp).hp;
-                kIn += kx * kx;
                 kOut += ky * ky;
             }
             y *= makeup;
             // Optional circuit-inspired colouration (exact identity while both drives are 0).
-            y = character[(std::size_t) c].process (y, fetDrive.current, transformerDrive.current, a * grBroadband);
-            const double w = mixNow * y + (1.0 - mixNow) * x[c];
+            y = character[(std::size_t) c].process (y, fetDrive.current, transformerDrive.current, a * grAudio);
+            const double w = mixNow * y + (1.0 - mixNow) * xA;
             double out = gOut * w;
             if (bypassMix >= 1.0)
-                out = u[c];
+                out = uA;
             else if (bypassMix > 0.0)
-                out += bypassMix * (u[c] - out);
+                out += bypassMix * (uA - out);
             channels[c][n] = (float) out;
 
             block.inputPeak[c]  = std::max (block.inputPeak[c], (float) std::abs (u[c]));
@@ -479,11 +623,12 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             sumInSq += u[c] * u[c];
             sumOutSq += out * out;
         }
+        if (lookaheadFade < 1.0)
+            lookaheadFade = std::min (1.0, lookaheadFade + lookaheadFadeStep);
         if (autoGainOn && pm.active)
         {
-            kIn *= invC;
             kOut *= invC;
-            eKIn = kIn + aAutoGain * (eKIn - kIn);
+            eKIn = pK + aAutoGain * (eKIn - pK);
             eKOut = kOut + aAutoGain * (eKOut - kOut);
         }
 
@@ -514,10 +659,10 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             float* r = telemetry + (std::size_t) n * kTelNumColumns;
             r[kTelGrLeveler]        = (float) grLev;
             r[kTelGrPeak]           = (float) grPk;
-            r[kTelGrBroadband]      = (float) grBroadband;
+            r[kTelGrBroadband]      = (float) grAudio;
             r[kTelLift]             = (float) liftNow;
-            r[kTelGrSibilance]      = (float) sibCutDb;
-            r[kTelGrPlosive]        = (float) loCutDb;
+            r[kTelGrSibilance]      = (float) sibCutAudioDb;
+            r[kTelGrPlosive]        = (float) loCutAudioDb;
             r[kTelConfArticulation] = (float) cA;
             r[kTelConfSibilance]    = (float) cS;
             r[kTelConfPlosive]      = (float) cP;
@@ -528,17 +673,23 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelPhraseLevel]      = (float) pm.phraseDb;
             r[kTelTotalGain]        = (float) totalGainDb;
             r[kTelDensity]          = (float) pm.density;
+            r[kTelSyllableGain]     = (float) gSyl;
+            r[kTelNucleus]          = syllableEngine.inNucleus() ? 1.0f : 0.0f;
+            r[kTelDistanceGain]     = (float) gDist;
+            r[kTelDistanceEffort]   = (float) distanceEngine.effort();
         }
 
         block.grLevelerMax        = std::max (block.grLevelerMax, (float) grLev);
         block.grPeakMax           = std::max (block.grPeakMax, (float) grPk);
-        block.grBroadbandMax      = std::max (block.grBroadbandMax, (float) grBroadband);
-        block.grSibilanceMax      = std::max (block.grSibilanceMax, (float) (a * sibCutDb));
-        block.grPlosiveMax        = std::max (block.grPlosiveMax, (float) (a * loCutDb));
+        block.grBroadbandMax      = std::max (block.grBroadbandMax, (float) grAudio);
+        block.grSibilanceMax      = std::max (block.grSibilanceMax, (float) (a * sibCutAudioDb));
+        block.grPlosiveMax        = std::max (block.grPlosiveMax, (float) (a * loCutAudioDb));
         block.confArticulationMax = std::max (block.confArticulationMax, (float) cA);
         block.confSibilanceMax    = std::max (block.confSibilanceMax, (float) cS);
         block.confPlosiveMax      = std::max (block.confPlosiveMax, (float) cP);
         liftSum += liftNow;
+        syllableMin = std::min (syllableMin, gSyl);
+        syllableMax = std::max (syllableMax, gSyl);
         block.totalGainDb   = (float) totalGainDb;
         block.floorDb       = (float) pm.floorDb;
         block.phraseLevelDb = (float) pm.phraseDb;
@@ -550,6 +701,15 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.outputRmsDb = (float) powerToDb (sumOutSq / denom);
     block.liftMean    = (float) (liftSum / numSamples);
     block.autoGainDb  = (float) (autoGainOn ? autoGainDb : 0.0);
+    block.syllableGainDb    = (float) syllableEngine.gainDb();
+    block.syllableGainMinDb = (float) syllableMin;
+    block.syllableGainMaxDb = (float) syllableMax;
+    block.syllablesFinished = syllablesFinished;
+    block.nucleus           = syllableEngine.inNucleus();
+    block.distanceGainDb    = (float) distanceEngine.gainDb();
+    block.distanceEffort    = (float) distanceEngine.effort();
+    block.distanceDeficitDb = (float) distanceEngine.deficitDb();
+    block.distancePinned    = distanceEngine.isPinned();
 }
 
 } // namespace zygote::dsp
