@@ -37,7 +37,7 @@ MODES = {  # mirror of dsp::modeDefaults
     "Broadcast":   dict(amount=1.0, ratio=4.0, knee=6.0, attack=5.0, release=100.0, peakCeiling=8.0, articulation=0.4, sibilance=0.8, deEss=4.0, plosive=0.9, plosiveCut=9.0, phraseMemory=0.6, lift=6.0,
                         syllable=0.3, distance=0.4, proximityRestore=0.3),
     "Singing":     dict(amount=1.0, ratio=2.5, knee=10.0, attack=15.0, release=200.0, peakCeiling=16.0, articulation=0.7, sibilance=0.7, deEss=2.0, plosive=0.6, plosiveCut=6.0, phraseMemory=0.8, lift=0.0,
-                        syllable=0.15, syllableSpeed=20.0, syllableSensitivity=5.0),
+                        syllable=0.15, syllableSpeed=20.0, syllableSensitivity=6.0),
     "Power Vocal": dict(amount=1.0, ratio=5.0, knee=6.0, attack=4.0, release=80.0, peakCeiling=10.0, articulation=0.5, sibilance=0.7, deEss=3.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.4, lift=0.0,
                         syllable=0.25, syllableMaxCut=8.0),
     "Transparent": dict(amount=1.0, ratio=3.0, knee=6.0, attack=8.0, release=120.0, peakCeiling=14.0, articulation=0.0, sibilance=0.0, deEss=0.0, plosive=0.0, plosiveCut=0.0, phraseMemory=0.0, lift=0.0),
@@ -441,7 +441,7 @@ add("Stress-Preserving Leveler", SD, "Natural", dict(threshold=-28.0, syllable=0
 add("Rap Syllable Tightener", SD, "Power Vocal", dict(threshold=-26.0, syllable=0.6, syllableSpeed=5.0, syllableSensitivity=3.0, syllableContext=7, syllableMaxCut=8.0),
     "Fast syllable-rate evening for dense rap verses. Best with LOOKAHEAD 20 ms.", "Rap and fast spoken flows.",
     "Every word in the bar lands at a similar level.", "Very fast fused syllables are grouped; the engine follows nuclei, not words.")
-add("Sung Phrase Evenness", SD, "Singing", dict(threshold=-26.0, syllable=0.4, syllableSpeed=20.0, syllableSensitivity=5.0, syllableTolerance=2.0, syllableContext=13),
+add("Sung Phrase Evenness", SD, "Singing", dict(threshold=-26.0, syllable=0.4, syllableSpeed=20.0, syllableSensitivity=6.0, syllableTolerance=2.0, syllableContext=13),
     "Gentle note-to-note evening that respects the natural rise of level with pitch.", "Lead vocals with uneven notes.",
     "Smoother lines without flattening crescendos.", "Sustained vibrato is one syllable; large deliberate swells are only partly kept (raise Tolerance).")
 add("Dialogue Syllable Clarity", SD, "Broadcast", dict(threshold=-28.0, syllable=0.5, syllableTarget=0.6, syllableTolerance=1.5, outputGain=2.0),

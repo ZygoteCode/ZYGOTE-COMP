@@ -28,6 +28,9 @@ enum TelemetryColumn : int
     kTelNucleus,         // 0 / 1, inside a syllable nucleus
     kTelDistanceGain,    // dB, distance compensation gain (before Amount)
     kTelDistanceEffort,  // 0..1, vocal-effort evidence of the current level deficit
+    kTelDistanceDeficit, // dB, level deficit against the close reference
+    kTelDistanceTiltDrop,// dB, tilt reference minus tilt (positive = darker than the reference)
+    kTelDistanceTilt,    // dB, tilt (high band minus body band, noise-cleaned, 2 s)
     kTelNumColumns
 };
 
@@ -35,7 +38,8 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "gr_leveler", "gr_peak", "gr_broadband", "lift", "gr_sibilance", "gr_plosive",
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
-    "syllable_gain", "nucleus", "distance_gain", "distance_effort"
+    "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
+    "distance_tilt"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */

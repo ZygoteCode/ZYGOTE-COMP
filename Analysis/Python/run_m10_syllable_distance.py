@@ -99,9 +99,15 @@ def experiment_a(corpora: dict) -> dict:
             m.update({k: v[k] for k in ("delta_cvr_db", "pause_rel_gain_db", "breath_rel_gain_db", "vowel_gr_db")})
             return m
 
+        # Singing uses the Singing mode's syllable sensitivity (6 dB): vibrato of 23-38 %
+        # intensity modulation is 4-7 dB peak to peak and would split notes at 4 dB.
+        ssg = dict(SSG, syllableSensitivity=6.0) if "canto" in name else dict(SSG)
         for la in (0, 20, 40):
-            y, gr = run("avda", x, dict(SSG, lookahead=la))
+            y, gr = run("avda", x, dict(ssg, lookahead=la))
             rows[f"AVDA sillabe, lookahead {la} ms"] = metrics(y, gr)
+        if "canto" in name:
+            y, gr = run("avda", x, dict(SSG, lookahead=20))
+            rows["AVDA sillabe, lookahead 20 ms, sensibilità 4 dB (impostazione da parlato)"] = metrics(y, gr)
         target = rows["AVDA sillabe, lookahead 20 ms"]["syl_spread_out_db"]
         spread = lambda y: sm.syllable_stats(c, x, y)["syl_spread_out_db"]  # noqa: E731
         for label, proc, base in (("B RMS veloce (5/60 ms, 4:1)", "B", dict(FAST_COMP, rms=10.0)),

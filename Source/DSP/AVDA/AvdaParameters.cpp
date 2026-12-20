@@ -79,7 +79,7 @@ AvdaParameters modeDefaults (AvdaMode mode) noexcept
             p.ratio = 2.5; p.kneeDb = 10.0; p.attackMs = 15.0; p.releaseMs = 200.0; p.peakCeilingDb = 16.0;
             p.articulation = 0.7; p.sibilance = 0.7; p.deEssDb = 2.0; p.plosive = 0.6; p.plosiveCutDb = 6.0;
             p.phraseMemory = 0.8; p.liftDb = 0.0;
-            p.syllable = 0.15; p.syllableSpeedMs = 20.0; p.syllableSensitivityDb = 5.0;
+            p.syllable = 0.15; p.syllableSpeedMs = 20.0; p.syllableSensitivityDb = 6.0;
             break;
         case AvdaMode::PowerVocal:
             p.ratio = 5.0; p.kneeDb = 6.0; p.attackMs = 4.0; p.releaseMs = 80.0; p.peakCeilingDb = 10.0;

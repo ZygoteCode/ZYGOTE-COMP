@@ -55,9 +55,9 @@ public:
 
     /** Distance compensation references (audio thread only; the plugin relays requests). */
     bool learnDistanceReference() noexcept { return distanceEngine.learnReference(); }
-    void restoreDistanceReference (double level, double tilt, double depth) noexcept
+    void restoreDistanceReference (double level, double levelSlow, double tilt, double depth) noexcept
     {
-        distanceEngine.setPinnedReferences (level, tilt, depth);
+        distanceEngine.setPinnedReferences (level, levelSlow, tilt, depth);
     }
     void releaseDistanceReference() noexcept { distanceEngine.unpin(); }
     [[nodiscard]] const DistanceCompensator& getDistanceCompensator() const noexcept { return distanceEngine; }

@@ -32,7 +32,15 @@ Syllable leveling, distance compensation and optional lookahead.
   existing preset received an explicit setting for the two new engines.
 - **Measurements**: milestone M10 report (`Analysis/Reports/M10_REPORT.md`) with labelled syllable
   corpora and a first-order room / proximity-effect / vocal-effort simulation, equal-work
-  comparisons against conventional compressors and ablations.
+  comparisons against conventional compressors and ablations. At the same within-phrase syllable
+  spread as fast compressors, the syllable engine leaves a smaller difference between adjacent
+  syllables (1.75 vs 2.55–2.90 dB on male speech), does not lift pauses (−0.45 vs +4.6–5.5 dB) and
+  changes the consonant/vowel ratio far less. The distance engine recovers ~12 dB of a 15.6 dB drop
+  (40 cm from a cardioid) and lets 21–36 % of a deliberate effort drop through, against 67–70 % for
+  a slow compressor making the same correction.
+- Telemetry columns for the new engines (syllable gain, nucleus, distance gain, effort evidence,
+  deficit, tilt and tilt drop) in the offline renderer; `zygote_perf` measures the worst case with
+  every engine and the lookahead (about twice the v0.1 cost: ~2.3–3.3 % of a core at 44.1/48 kHz).
 - 18 new automated tests (76 in total).
 
 ### Changed
@@ -50,11 +58,14 @@ Syllable leveling, distance compensation and optional lookahead.
 ### Known limitations
 - Both new engines were tuned and measured on synthetic, labelled material (synthetic voice,
   first-order room model): calibration with real recordings and listening tests are still to do.
-- At zero latency the gain of a weak syllable arrives after the start of the syllable; use 20–40 ms
-  of lookahead for the best result.
+- At zero latency the gain of a weak syllable arrives after the start of the syllable (gain
+  variation inside a syllable 0.53 dB vs 0.12 dB with 20 ms of lookahead); use 20–40 ms of lookahead
+  for the best result. In singing use Sensitivity 6 dB (the Singing mode's value), or vibrato splits
+  long notes.
 - Distance compensation does not remove room reverberation; in noisy rooms the noise margin limits
-  the correction of very distant voices; in singing a register change can be read as an effort
-  change (raise Effort Guard, use LEARN CLOSE).
+  the correction of very distant voices, and in the pauses of distant passages the room noise rises
+  by the gain applied; the effort guard is imperfect (15–36 % leak in the measurements); in singing a
+  register change can be read as an effort change (raise Effort Guard, use LEARN CLOSE).
 
 ## [0.1.0] — 2026-12-20
 

@@ -57,7 +57,7 @@ I modi non sono semplici preset: cambiano costanti interne e regole del motore A
 | **Studio** | uso generale, equilibrato | valori medi su tutti i motori | spente |
 | **Intimate** | parlato a distanza ravvicinata | forte protezione dai pop, congelamento pieno nelle pause, lift | Syllable 20 % |
 | **Broadcast** | parlato costante | controllo dei picchi fermo, lift, congelamento pieno | Syllable 30 %, Distance 40 % |
-| **Singing** | canto, note tenute | rivelatore lento (non insegue il vibrato), memoria alta | Syllable 15 %, Speed 20 ms |
+| **Singing** | canto, note tenute | rivelatore lento (non insegue il vibrato), memoria alta | Syllable 15 %, Speed 20 ms, Sensitivity 6 dB |
 | **Power Vocal** | voce densa e in primo piano | rivelatore veloce, picchi stretti, niente congelamento | Syllable 25 % |
 | **Transparent** | controllo prevedibile | compressore RMS a ginocchio morbido senza comportamenti adattivi | spente |
 
@@ -127,7 +127,9 @@ plugin, e il guadagno è già al suo posto all'inizio della sillaba.
 
 Quando usarlo: parlato con parole "mangiate" o accenti troppo marcati, rap, voci non allenate,
 dialoghi da rendere intelligibili. Con moderazione nel canto (il livello sale naturalmente con
-l'altezza della nota: usa Tolerance 2–3 dB e Speed 20 ms). Inutile su cori e bus a più voci.
+l'altezza della nota: usa Tolerance 2–3 dB, Speed 20 ms e **Sensitivity 6 dB**, altrimenti il
+vibrato — che modula l'intensità di 4–7 dB — spezza le note lunghe in più "sillabe"). Inutile su
+cori e bus a più voci.
 
 ## 7. Voce lontana allo stesso livello della voce vicina (Distance)
 Quando il parlante si allontana dal microfono il livello cala (circa −6 dB per raddoppio della
@@ -138,8 +140,10 @@ differenza: un calo con timbro invariato è trattato come distanza e recuperato,
 timbro più scuro dello sforzo ridotto è trattato come intenzione e lasciato quasi intatto.
 
 Pagina **DISTANCE**:
-- **Max Gain** — guadagno massimo che il motore può aggiungere (in ogni caso la voce resta almeno
-  20 dB sopra il rumore di fondo).
+- **Max Gain** — guadagno massimo che il motore può aggiungere. In ogni caso alza solo una voce
+  che sta almeno 12 dB sopra il rumore di fondo, e il rumore rialzato resta almeno 25 dB sotto la
+  voce vicina. Nelle pause dei tratti lontani il rumore sale dello stesso guadagno: se disturba,
+  limita Max Gain.
 - **Response** — velocità con cui segue un cambio di distanza (il guadagno sale con questo tempo e
   scende quattro volte più in fretta, così chi torna vicino non resta troppo alto).
 - **Effort Guard** — protezione della dinamica espressiva. 100 % = un calo che "suona" come sforzo
@@ -194,8 +198,10 @@ AUTO non tocca i controlli Syllable e Distance.
 - Latenza: **0 campioni** (lookahead Off); con il lookahead `round(ms × fs / 1000)` campioni (es.
   960 a 48 kHz con 20 ms), dichiarati al DAW. Ingressi: mono→mono, stereo→stereo (guadagno
   collegato: immagine stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
-- CPU misurata (impostazioni più pesanti, stereo, un core del sistema di sviluppo): vedi
-  `Analysis/Reports/PERF_M8_baseline.md` (aggiornato per la 0.2).
+- CPU misurata (caso peggiore con tutti i motori 0.2 e lookahead 20 ms, stereo, un core del
+  sistema di sviluppo): ~2,3–3,3 % a 44,1/48 kHz, ~5 % a 96 kHz, ~9–10 % a 192 kHz
+  (`Analysis/Reports/PERF_v0.2.md`). L'analisi dei motori nuovi gira anche quando sono spenti, così
+  attivarli è immediato.
 - Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
   anche con tutti i motori 0.2 e il lookahead attivi).
 

@@ -479,8 +479,8 @@ TEST_CASE ("Distance gain holds through pauses and respects the noise margin", "
     }
     SECTION ("noise margin")
     {
-        auto x = concat ({ stream (4.0, -12.0, 41), stream (5.0, -30.0, 42) });
-        const auto fl = noiseFloor (x.size(), 43, -48.0); // the far voice is ~14 dB above the floor
+        auto x = concat ({ stream (4.0, -12.0, 41), stream (5.0, -34.0, 42) });
+        const auto fl = noiseFloor (x.size(), 43, -48.0); // the far voice is less than 12 dB above the floor
         for (std::size_t i = 0; i < x.size(); ++i)
             x[i] += fl[i];
         const auto r = render ({ x }, distanceOnly());
@@ -508,7 +508,7 @@ TEST_CASE ("Learning the close reference pins it", "[distance]")
     CHECK (proc.getDistanceCompensator().levelReferenceDb() == learned);
     CHECK (proc.getDistanceCompensator().gainDb() > 8.0);
 
-    proc.restoreDistanceReference (-30.0, 0.0, 10.0);
+    proc.restoreDistanceReference (-30.0, -32.0, 0.0, 10.0);
     CHECK (proc.getDistanceCompensator().levelReferenceDb() == -30.0);
     proc.releaseDistanceReference();
     CHECK_FALSE (proc.getDistanceCompensator().isPinned());
@@ -629,6 +629,7 @@ TEST_CASE ("All v0.2 engines together: block-size invariant and allocation-free"
     }
     REQUIRE (counter.allocations() == 0);
 }
+
 
 
 

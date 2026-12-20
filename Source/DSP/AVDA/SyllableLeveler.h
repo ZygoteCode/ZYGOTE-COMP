@@ -27,7 +27,13 @@ namespace zygote::dsp
          A first estimate 10 ms into the nucleus may only cut: an early estimate is
          biased low, so a boost computed from it would overshoot on the onset of a weak syllable.
          Boosts wait for a mature estimate (25 ms, or the loudness falling 0.5 dB from its
-         maximum); the estimate is refined whenever it grows by 0.25 dB;
+         maximum); the estimate is refined whenever it grows by 0.25 dB, during the first 100 ms
+         of the nucleus only: later growth (a crescendo on a sung note) is the performer's and is
+         not followed, so a long note keeps the gain decided at its start. When a nucleus starts
+         at a boundary inside a voiced stretch (no gap: legato syllables, or a dip in a sung note)
+         the previous syllable's gain is the prior: it is kept until the new estimate exists and
+         is only lowered before maturity (otherwise every such boundary would drop a boost for
+         ~25 ms: measured as 1.2 dB of gain variation inside sung notes);
       3. reference T_k = mu + (2q - 1) sigma, from a robust recursive estimate of the recent
          syllable levels: mu_k = mu + alpha clip(L_k - mu, +-2.5 sigma), MAD_k = MAD +
          alpha (min(|L_k - mu|, 2.5 sigma) - MAD), sigma = 1.25 MAD, alpha = 2 / (N + 1) for a
@@ -78,13 +84,16 @@ public:
     static constexpr int kWarmupSyllables = 3;
     static constexpr double kSnrMarginDb = 20.0;
     static constexpr double kGateAboveFloorDb = 12.0;
+    static constexpr double kLowRunS = 0.6;
 
     void prepare (double sampleRate) noexcept
     {
         fs = sampleRate;
+        invFs = 1.0 / fs;
         minNucleusSamples = (long) (0.040 * fs);
         estimateSamples = (long) (0.010 * fs);
         matureSamples = (long) (0.025 * fs);
+        refineSamples = (long) (0.100 * fs);
         cachedTransitionS = -1.0;
         reset();
     }
@@ -95,7 +104,8 @@ public:
         minSinceEnd = 0.0;
         peak = valley = peakLoudness = 0.0;
         elapsed = 0;
-        estimated = mature = false;
+        estimated = mature = carried = false;
+        preMatureCap = 0.0;
         count = 0;
         mu = 0.0;
         mad = 2.4;
@@ -103,6 +113,7 @@ public:
         lastSyllableDb = referenceDb = kFloorDb;
         finished = false;
         syllables = 0;
+        lowRun = 0.0;
     }
 
     /** Per-sample update; returns the syllable gain in dB (before the global Amount). */
@@ -111,14 +122,21 @@ public:
         updateCoefficients (cfg.transitionS);
         finished = false;
         const double delta = std::clamp (cfg.sensitivityDb, 1.0, 20.0);
-        const bool gate = in.active && in.lowLevel < 0.5 && in.plosive < 0.5 && in.voiced > 0.5
+        // Breaths are excluded through the phrase-memory low-level state, but voiced "low-level"
+        // sound that lasts more than 0.6 s (leaky count) is a softer passage, not a breath (0.2-0.6 s).
+        const bool voicedSound = in.active && in.plosive < 0.5 && in.voiced > 0.5;
+        if (voicedSound && in.lowLevel >= 0.5)
+            lowRun = std::min (1.0, lowRun + invFs);
+        else
+            lowRun = std::max (0.0, lowRun - 0.25 * invFs);
+        const bool gate = voicedSound && (in.lowLevel < 0.5 || lowRun >= kLowRunS)
                           && (in.vocalicDb - in.floorDb) > kGateAboveFloorDb;
 
         if (state == State::Idle)
         {
             minSinceEnd = std::min (minSinceEnd, in.vocalicDb);
             if (gate && in.vocalicDb > minSinceEnd + delta)
-                startNucleus (in);
+                startNucleus (in, false);
         }
         else
         {
@@ -128,7 +146,7 @@ public:
                 peak = in.vocalicDb;
                 valley = in.vocalicDb;
             }
-            if (in.vocalicDb >= peak - 3.0 && in.loudnessDb > peakLoudness)
+            if (elapsed < refineSamples && in.vocalicDb >= peak - 3.0 && in.loudnessDb > peakLoudness)
             {
                 peakLoudness = in.loudnessDb;
                 if (estimated && peakLoudness > lastSyllableDb + 0.25)
@@ -150,7 +168,7 @@ public:
             if (elapsed >= minNucleusSamples && peak - valley >= delta && in.vocalicDb - valley >= delta && gate)
             {
                 finish (cfg);         // boundary inside a voiced stretch: dip, then rise
-                startNucleus (in);
+                startNucleus (in, true);
             }
             else if (in.vocalicDb < peak - (delta + 3.0) || ! gate)
             {
@@ -161,9 +179,10 @@ public:
             }
         }
 
-        // Transition to the syllable target inside a nucleus; relaxation towards 0 dB between
-        // nuclei and in pauses.
-        if (state == State::Nucleus && estimated)
+        // Transition to the syllable target inside a nucleus (a boundary-started nucleus keeps
+        // moving towards the carried-over target until its own estimate exists); relaxation
+        // towards 0 dB between nuclei and in pauses.
+        if (state == State::Nucleus && (estimated || carried))
             gain = targetGain + aTransition * (gain - targetGain);
         else
             gain *= aValley;
@@ -198,13 +217,15 @@ private:
         aValley = onePoleCoefficient (3.0 * tau, fs);
     }
 
-    void startNucleus (const Inputs& in) noexcept
+    void startNucleus (const Inputs& in, bool fromBoundary) noexcept
     {
         state = State::Nucleus;
         peak = valley = in.vocalicDb;
         peakLoudness = in.loudnessDb;
         elapsed = 0;
         estimated = mature = false;
+        carried = fromBoundary;
+        preMatureCap = fromBoundary ? targetGain : 0.0;
     }
 
     void setTarget (const Inputs& in, const Config& cfg) noexcept
@@ -223,7 +244,7 @@ private:
         const double lo = -std::max (cfg.maxCutDb, 0.0);
         targetGain = std::clamp (clamp01 (cfg.amount) * (d < 0.0 ? -excess : excess), lo, hi);
         if (! mature)
-            targetGain = std::min (targetGain, 0.0);
+            targetGain = std::min (targetGain, preMatureCap);
     }
 
     void finish (const Config& cfg) noexcept
@@ -245,14 +266,15 @@ private:
         ++syllables;
     }
 
-    double fs = 48000.0;
-    long minNucleusSamples = 0, estimateSamples = 0, matureSamples = 0;
+    double fs = 48000.0, invFs = 1.0 / 48000.0, lowRun = 0.0;
+    long minNucleusSamples = 0, estimateSamples = 0, matureSamples = 0, refineSamples = 0;
     double aTransition = 0.0, aValley = 0.0, cachedTransitionS = -1.0;
 
     State state = State::Idle;
     double minSinceEnd = 0.0, peak = 0.0, valley = 0.0, peakLoudness = 0.0;
     long elapsed = 0;
-    bool estimated = false, mature = false;
+    bool estimated = false, mature = false, carried = false;
+    double preMatureCap = 0.0;
     int count = 0;
     double mu = 0.0, mad = 2.4;
     double gain = 0.0, targetGain = 0.0;

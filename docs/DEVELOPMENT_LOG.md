@@ -145,6 +145,47 @@ salvato nella sessione, migrazione delle sessioni v0.1.
 8. *Analisi lenta*: dissolvenze della simulazione con `np.convolve` diretto (10¹¹ operazioni) e
    bilanciamenti di banda rifiltrati a ogni chiamata; passati a FFT e a filtraggio unico.
 
+**Seconda fase, guidata dal report M10** (ogni punto misurato prima di correggere):
+9. *Canto*: variazione di guadagno di 1,2 dB dentro le note lunghe: il vibrato (modulazione
+   d'intensità del 23–38 %, cioè 4–7 dB picco-picco) spezzava le note a Sensitivity 4 dB e la regola
+   "solo tagli prima della maturità" faceva cadere il boost a ogni spezzatura. Correzioni: continuità
+   del guadagno ai confini interni, stima congelata dopo 100 ms (un crescendo resta dell'interprete),
+   Sensitivity 6 dB nel modo Singing (variazione interna 1,22 → 0,11 dB).
+10. *Distanza, margine di rumore*: `L − floor − 20 dB` limitava a ~7 dB il recupero di una voce a
+    40 cm con 27 dB di SNR. Nuova regola: voce ≥ 12 dB sopra il pavimento e pavimento rialzato ≥ 25 dB
+    sotto la voce vicina (versione relativa del soffitto del rumore di AGC2).
+11. *Modello di sforzo del corpus troppo debole*: lo shelf del primo ordine dava ~0,2–0,25 dB/dB di
+    alpha ratio invece di 0,5. Ora lo shelf (secondo ordine) è trovato per bisezione sul segnale
+    perché l'alpha ratio cambi esattamente della pendenza voluta. Con questo modello la nostra
+    inclinazione cambia di 0,25–0,45 dB/dB per l'intervallo 0,4–0,7 della letteratura, e allontanarsi
+    da un cardioide la sposta di −0,29…−0,38 dB/dB: $k_e$ = 0,3, soglie 0,3–0,8.
+12. *Distanza, catena di difetti nella misura dello sforzo* (trovati con le colonne di telemetria
+    `distance_deficit`, `distance_tilt_drop`, `distance_tilt` aggiunte per l'occasione): la banda alta
+    della voce piana affonda nel rumore (sottrazione del pavimento per banda); il tilt per frame varia
+    di ±4 dB fra vocali (media su 2 s, livello lento abbinato); attacchi e code a basso SNR schiarivano
+    il tilt (misura solo nei nuclei vocalici); il deficit veloce scendeva sotto 3 dB sulle parole forti
+    e i riferimenti assorbivano il cambio, il deficit lento da solo ritardava un calo fresco (peso di
+    aggiornamento sul massimo dei due); con deficit lento piccolo mezzo dB di fluttuazione dava
+    evidenza piena (pavimento 3 dB e fattore S(D_s;1,3)); **bug**: le medie in dB partivano da 0 dB e i
+    riferimenti si inizializzavano prima di aver visto vocali (inizializzazione dal primo campione,
+    riscaldamento di 0,25 s di nuclei). Risultato sul corpus di sforzo: perdita da ~50 % a ~27–36 %,
+    evidenza nei tratti normali da 0,4–0,6 a ~0; distanza riconosciuta con evidenza ~0.
+13. *Ipotesi verificate e scartate*: il gate respiri λ non era la causa del ritardo (nessun effetto
+    misurabile; la regola "suono sonoro basso sostenuto > 0,6 s non è un respiro" resta perché è
+    corretta); un tempo lento di 1 s invece di 2 s non migliora.
+
+**Risultati M10** (Analysis/Reports/M10_REPORT.md, 75 s per corpus, materiale sintetico): a parità
+di dispersione sillabica con compressori veloci, il motore sillabico lascia una differenza fra
+sillabe adiacenti di 1,75 dB contro 2,55–2,90 (voce maschile; da 8,05), non alza le pause (−0,45 contro
++4,6…+5,5 dB) e cambia il CVR molto meno (+1,85 contro +3,6…+6,3 dB); a latenza zero la variazione di
+guadagno dentro la sillaba è 0,53 dB (0,12 con 20 ms di lookahead). Canto con Sensitivity 6 dB:
+dispersione 4,40 → 1,83 dB con 0,11 dB di variazione interna (compressori 0,66–1,09). Distanza: 40 cm
+15,6 → 3,2 dB, 25 cm 13,1 → 2,3 dB, 80 cm 19,3 → 6,8 dB (margine di rumore); perdita di sforzo
+21/27/36 % (−5/−8/−12 dB, guard 75 %) contro 67–70 % del compressore lento a pari correzione; nelle
+pause dei tratti lontani il rumore sale di 11–12 dB (guadagno mantenuto). M3 rimisurato con il motore
+0.2: invariato entro 0,01 dB. CPU caso peggiore (tutti i motori, lookahead 20 ms): ~2,3–3,3 % di un
+core a 44,1/48 kHz (PERF_v0.2.md).
+
 **Test**: 18 nuovi (76 in totale): equalizzazione di sillabe alternate, convergenza senza scambio,
 direzione del Target, Tolerance, guardia SNR, guadagno applicato = telemetria, voce allontanata,
 calo di sforzo con la pendenza di letteratura, tenuta nelle pause, margine di rumore, learn/pin,

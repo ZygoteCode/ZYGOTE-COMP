@@ -42,7 +42,7 @@
     "syllableContext": 13,
     "syllableMaxBoost": 6.0,
     "syllableMaxCut": 6.0,
-    "syllableSensitivity": 5.0,
+    "syllableSensitivity": 6.0,
     "syllableSpeed": 20.0,
     "syllableTarget": 0.5,
     "syllableTolerance": 2.0,

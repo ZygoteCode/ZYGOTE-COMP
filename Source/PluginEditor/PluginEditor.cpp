@@ -81,8 +81,8 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
                        "How many recent syllables define the typical level. Short follows the phrase closely; long "
                        "keeps one reference over several phrases."),
       distanceMaxGain (p.getValueTreeState(), params::id::distanceMaxGain, "Max Gain", c::distance,
-                       "Largest gain distance compensation may add (also limited to keep the voice 20 dB above the "
-                       "noise floor)."),
+                       "Largest gain distance compensation may add. It is also limited so that only a voice at least "
+                       "12 dB above the noise floor is lifted, and the lifted noise stays 25 dB below the close voice."),
       distanceResponse (p.getValueTreeState(), params::id::distanceResponse, "Response", c::distance,
                         "How quickly the compensation follows a change of distance (gain rises with this time constant "
                         "and falls four times faster)."),

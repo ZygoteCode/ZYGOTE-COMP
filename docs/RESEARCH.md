@@ -764,10 +764,12 @@ progetto (DSP_MATHEMATICS §10–13).
   toglie: "asciugare" deterministicamente una voce lontana a latenza zero non è realistico.
 
 **Scelte del progetto:** il livello si compensa rispetto a un riferimento "vicino" del parlante
-stesso; lo sforzo si riconosce dall'inclinazione spettrale ($k_e$ = 0,4 dB/dB, limite basso
-dell'intervallo dell'alpha ratio, da validare perché le bande differiscono); la profondità di
+stesso; lo sforzo si riconosce dall'inclinazione spettrale (pendenza della nostra misura
+$k_e$ = 0,3 dB/dB, tarata misurando l'effetto di cambi di sforzo con alpha ratio 0,4–0,7 dB/dB sulla
+voce sintetica; da validare su voci reali); la profondità di
 modulazione è solo un indizio secondario; il riverbero non viene toccato; margine sul rumore e
 guadagno fermo nelle pause come in AGC2; nessun uso di F0 (inaffidabile nel canto, dove segue la
 melodia); i sussurri congelano la stima. Due errori di progetto trovati con le misure sono
-documentati in DSP_MATHEMATICS §12.2 e §12.4 (inclinazione mediata in potenza; riferimenti
-aggiornati solo nei momenti forti).
+documentati in DSP_MATHEMATICS §12.2–12.4 e nel DEVELOPMENT_LOG (inclinazione mediata in potenza;
+riferimenti aggiornati solo nei momenti forti; rumore nella banda alta; varianza fra vocali;
+inizializzazione delle medie in dB).

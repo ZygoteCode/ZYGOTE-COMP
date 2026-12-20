@@ -533,8 +533,9 @@ Sonorità: $\nu = S(V - H;\,-3, 3)\cdot S(V - L_{vlf};\,-10, -4)$ — il corpo d
 test è largo perché le voci basse con fondamentale forte restino sonore).
 
 ### 11.2 Nuclei (macchina a stati, isteresi $\Delta$ = Sensitivity, default 4 dB)
-Gate $\Gamma$ = voce attiva ∧ non respiro ($\lambda < 0{,}5$) ∧ non pop ($c_P < 0{,}5$) ∧ $\nu > 0{,}5$
-∧ $V - L_{fl} > 12$ dB.
+Gate $\Gamma$ = voce attiva ∧ non respiro ∧ non pop ($c_P < 0{,}5$) ∧ $\nu > 0{,}5$
+∧ $V - L_{fl} > 12$ dB. "Non respiro" = $\lambda < 0{,}5$, oppure suono sonoro di basso livello che
+dura più di 0,6 s (conteggio con perdita): è un passaggio più piano, non un respiro (0,2–0,6 s).
 - **Idle → Nucleo** quando $\Gamma$ e $V > V_{min} + \Delta$ ($V_{min}$: minimo dalla fine del
   nucleo precedente).
 - **Confine dentro un tratto sonoro**: dopo almeno 40 ms, se $V_{peak} - V_{valley} \ge \Delta$ e
@@ -555,7 +556,14 @@ stima di una vocale stabile cresceva per ~150 ms e il guadagno scivolava dentro 
 **Maturità**: una prima stima a 10 ms dall'inizio del nucleo può solo **tagliare** (una stima
 precoce è per costruzione bassa, quindi un boost calcolato da essa farebbe overshoot sull'attacco
 di una sillaba debole); i boost aspettano la stima matura (25 ms, oppure $\Lambda$ scende di 0,5 dB
-dal massimo); la stima si raffina a ogni crescita di 0,25 dB.
+dal massimo); la stima si raffina a ogni crescita di 0,25 dB **solo nei primi 100 ms** del nucleo:
+la crescita successiva (un crescendo su una nota tenuta) è dell'interprete e non viene inseguita,
+così una nota lunga tiene il guadagno deciso al suo inizio.
+**Continuità ai confini interni**: se un nucleo inizia a un confine dentro un tratto sonoro (sillabe
+legate, o un avvallamento dentro una nota cantata) il guadagno della sillaba precedente fa da prior:
+resta il bersaglio finché non esiste la nuova stima, e prima della maturità può solo scendere. Senza
+questa regola ogni confine interno faceva cadere un boost per ~25 ms: misurato come 1,2 dB di
+variazione di guadagno dentro le note cantate (M10, prima versione).
 
 ### 11.4 Riferimento robusto
 $$\mu_k = \mu_{k-1} + \alpha\,\mathrm{clip}(L_k - \mu_{k-1},\ \pm 2{,}5\sigma),\qquad \mathrm{MAD}_k = \mathrm{MAD}_{k-1} + \alpha\big(\min(|L_k-\mu_{k-1}|, 2{,}5\sigma) - \mathrm{MAD}_{k-1}\big)$$
@@ -602,9 +610,23 @@ dB di livello (Sundberg & Nordenberg 2006); le ampiezze delle formanti A1/A2/A3 
 per 10 dB (Liénard & Di Benedetto 1999).
 
 ### 12.2 Indizi (solo su voce attiva e chiaramente sonora: $S(V - H;\,3, 9) > 0{,}5$, non pop)
+I respiri sono esclusi dallo stato di basso livello del Phrase Memory ($\lambda \ge 0{,}5$), tranne
+quando il suono sonoro "di basso livello" dura più di 0,6 s (conteggio con perdita): è un passaggio
+più piano o più lontano, non un respiro (0,2–0,6 s). Senza questa eccezione i primi secondi dopo ogni
+calo di livello erano invisibili al motore finché il livello di frase (2 s) non si adeguava, e di un
+passaggio piano venivano misurate solo le sillabe più forti (trovato con la telemetria di
+inclinazione e deficit).
 - **Livello** $L$: potenza pesata K, attack 150 ms / release 600 ms; $L_f$: la stessa a 150 ms
   simmetrici.
-- **Inclinazione** $T$: media **in dB** (300 ms) di $H - V$. Mediare il rapporto in dB, invece di
+- **Inclinazione** $T$: media **in dB** (2 s di nuclei vocalici, avvio a media cumulativa) di
+  $\tilde H - \tilde V$, aggiornata **solo dentro i nuclei** rilevati dal motore H (gli attacchi, le
+  code e la coda della stanza di una voce più piana hanno la banda alta vicina al rumore e risultano
+  più brillanti della vocale: misurato, nascondevano gran parte di un cambio di sforzo), dove ogni banda è prima
+  ripulita del proprio pavimento di rumore: $\tilde H = 10\log_{10}\max(10^{H/10} - 10^{N_H/10},\ 0{,}03\cdot10^{H/10})$,
+  $N_H$ = minimum statistics di $H$ su 8 s (idem per $V$). Senza la sottrazione la banda alta di una
+  voce più piana affonda nel rumore della stanza, che la sostiene e nasconde l'inclinazione più scura
+  (misurato con un pavimento a −66 dBFS: un calo di sforzo di 12 dB mostrava 1,4 dB di calo
+  d'inclinazione invece di 4,2). Mediare il rapporto in dB, invece di
   fare il rapporto di due potenze mediate, conta: con le medie di potenza il contenuto vecchio (più
   forte) domina entrambe le bande finché non decade, e un cambio di inclinazione compariva ~2 s dopo
   il cambio di livello a cui appartiene (misurato), abbastanza perché il guadagno salisse su un
@@ -615,22 +637,40 @@ per 10 dB (Liénard & Di Benedetto 1999).
   $M$ può solo ridurre l'evidenza di sforzo, mai creare guadagno.
 
 ### 12.3 Modello sforzo contro distanza
-$$D = \max(0, L_{ref} - L),\quad D_T = T_{ref} - T,\quad D_M = M_{ref} - M$$
-$$\varepsilon^* = S\!\left(\frac{D_T}{k_e \max(D, 2)};\ 0{,}4,\ 1{,}0\right)\big(1 - S(D_M;\,2, 6)\big),\qquad k_e = 0{,}4$$
+$$D = \max(0, L_{ref} - L),\quad D_s = \max(0, L_{s,ref} - L_s),\quad D_T = T_{ref} - T,\quad D_M = M_{ref} - M$$
+$$\varepsilon^* = S\!\left(\frac{D_T}{k_e \max(D_s, 3)};\ 0{,}3,\ 0{,}8\right)\,S(D_s;\,1, 3)\,\big(1 - S(D_M;\,2, 6)\big),\qquad k_e = 0{,}3$$
+(l'evidenza richiede un deficit lento già stabilito: con un deficit piccolo il rapporto trasformerebbe
+mezzo dB di fluttuazione dell'inclinazione in evidenza piena di "sforzo" — trovato: sopprimeva la
+compensazione nei primi secondi di un parlante che si allontana)
+$L_s$ è il livello pesato K mediato **in dB sulla stessa scala di tempo di $T$** (2 s): durante un
+cambio livello e inclinazione si muovono insieme e il loro rapporto è giusto fin dall'inizio, mentre
+il deficit $D$ che comanda il guadagno resta quello veloce. Il tilt per frame differisce di diversi
+dB da vocale a vocale: con 300 ms di media (circa due vocali; prima versione) $T$ oscillava di ±4 dB
+e nascondeva un calo di sforzo di 3,6 dB (misurato con le colonne di telemetria
+`distance_tilt_drop` e `distance_deficit`).
 $\varepsilon$ = $\varepsilon^*$ lisciato a 0,5 s. Un calo di livello accompagnato dall'inclinazione
 che lo sforzo prevede ($D_T \approx k_e D$) è sforzo; un calo a inclinazione invariata (o più
-brillante, come un cardioide che perde la prossimità) è distanza. $k_e$ = 0,4 è il limite basso
-dell'intervallo dell'alpha ratio; è un'ipotesi di progetto da validare perché le bande usate qui non
-sono quelle dell'alpha ratio.
+brillante, come un cardioide che perde la prossimità) è distanza. **Taratura di $k_e$ per misura**
+(voce sintetica, M10): un cambio di sforzo che sposta l'alpha ratio di 0,4 / 0,5 / 0,7 dB per dB
+(intervallo della letteratura) sposta la nostra inclinazione di 0,25 / 0,30 / 0,40–0,45 dB per dB di
+livello pesato K; un parlante che si allontana da un cardioide (8 cm → 25/40/80 cm) la sposta di
+−0,29…−0,38 dB per dB (più brillante). Con $k_e$ = 0,3 e soglie 0,3–0,8 l'evidenza parte da una
+pendenza di 0,09 dB/dB ed è piena a 0,24 dB/dB. Il primo valore di progetto ($k_e$ = 0,4, soglie
+0,4–1,0) era tarato sull'alpha ratio, che reagisce più della nostra misura. Da validare su voci
+reali.
 
 ### 12.4 Riferimenti
 $L_{ref}, T_{ref}, M_{ref}$ sono valori **tipici abbinati**, aggiornati insieme da una media
 simmetrica ($\tau$ = 4 s) con peso
-$$u = 1 - S(D;\,3, 6)\,(1 - \mathrm{guard}\cdot\varepsilon):$$
+$$u = 1 - S(\max(D, D_s);\,3, 6)\,(1 - \mathrm{guard}\cdot\varepsilon):$$
 vicino o sopra il riferimento seguono la voce; con un deficit di 6 dB o più lo seguono solo nella
 misura in cui il deficit è spiegato dallo sforzo (e la guardia lo chiede), così un calo di distanza
 non diventa mai la nuova normalità, mentre un passaggio deliberatamente più piano viene accettato
-in pochi secondi. Avvio: $\tau$ cresce da 0,3 a 4 s nei primi secondi di voce. *Learn* fissa i
+in pochi secondi. Il peso usa il **maggiore** dei due deficit: quello veloce da solo scende sotto
+3 dB a ogni parola più forte, e i riferimenti seguivano un passaggio più piano assorbendone il cambio
+di inclinazione (misurato: 3,5 dB di calo ridotti a ~0,5 dB); quello lento da solo è in ritardo di
+secondi su un calo fresco, durante i quali i riferimenti seguivano un parlante che si allontana. Avvio: $\tau$ cresce da 0,3 a 4 s nei
+primi secondi di voce. *Learn* fissa i
 riferimenti ai valori correnti; sono salvati con la sessione.
 *Prima versione scartata*: riferimenti che salivano solo, nei momenti più forti. Poiché il parlato
 più forte è anche più brillante, l'inclinazione di riferimento diventava quella delle sillabe più
@@ -638,7 +678,14 @@ sforzate e il parlato normale sembrava "sforzo ridotto" in continuazione, soppri
 compensazione (misurato sul segnale dimostrativo).
 
 ### 12.5 Guadagno e tono
-$$w = 1 - \mathrm{guard}\cdot\varepsilon,\qquad G^* = \mathrm{clamp}\big(\mathrm{amount}\cdot w\cdot D\cdot S(D;\,1, 4),\ 0,\ \min(G_{max},\ \min(L, L_f) - L_{fl} - 20)\big)$$
+$$w = 1 - \mathrm{guard}\cdot\varepsilon,\qquad G^* = \mathrm{clamp}\big(\mathrm{amount}\cdot w\cdot D\cdot S(D;\,1, 4),\ 0,\ \min(G_{max},\ R)\big)$$
+$$R = \min\big(\min(L, L_f) - L_{fl} - 12,\ \ L_{ref} - L_{fl} - 25\big)$$
+La voce viene alzata solo se sta almeno 12 dB sopra il pavimento, e il pavimento rialzato resta
+almeno 25 dB sotto la voce vicina: è la versione relativa del soffitto del rumore di WebRTC AGC2
+(guadagno ≤ soffitto − rumore stimato). Il guadagno non cambia il rapporto voce/rumore della voce
+lontana; ciò che si sente è il salto del rumore di fondo fra tratti vicini e lontani, ed è questo
+che il secondo termine limita. (Prima versione: $R = \min(L, L_f) - L_{fl} - 20$, che limitava a
+~7 dB il recupero di una voce a 40 cm con 27 dB di SNR: M10, prima versione.)
 $G$ segue $G^*$ solo durante la voce: sale con il tempo Response, scende quattro volte più in
 fretta (chi torna vicino non resta sovra-amplificato); nelle pause **resta fermo**, così il fondo
 non viene modulato dall'attività vocale. Il margine di rumore usa $\min(L, L_f)$ perché si stringa

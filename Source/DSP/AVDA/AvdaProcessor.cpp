@@ -496,7 +496,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                                                     syllableConfig);
         // The distance cues need clean vowels: a fricative over a vowel would read as a brighter voice.
         const double clearlyVoiced = smoothstep (lBodySyl - lHiSyl, 3.0, 9.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
-        distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lHiSyl - lBodySyl, lBodySyl, pm.floorDb },
+        distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lLoud, lHiSyl, lBodySyl, lBodySyl, pm.floorDb,
+                                  syllableEngine.inNucleus() },
                                 distanceConfig);
         const double gDist = distanceEngine.gainDb();
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
@@ -684,6 +685,9 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelNucleus]          = syllableEngine.inNucleus() ? 1.0f : 0.0f;
             r[kTelDistanceGain]     = (float) gDist;
             r[kTelDistanceEffort]   = (float) distanceEngine.effort();
+            r[kTelDistanceDeficit]  = (float) distanceEngine.deficitDb();
+            r[kTelDistanceTiltDrop] = (float) (distanceEngine.tiltReferenceDb() - distanceEngine.tiltDb());
+            r[kTelDistanceTilt]     = (float) distanceEngine.tiltDb();
         }
 
         block.grLevelerMax        = std::max (block.grLevelerMax, (float) grLev);

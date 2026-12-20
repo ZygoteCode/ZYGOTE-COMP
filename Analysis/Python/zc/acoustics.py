@@ -89,24 +89,57 @@ def at_distance(x: np.ndarray, fs: float, schedule: list[tuple[float, float]], r
     return y + rev
 
 
+def alpha_ratio_db(y: np.ndarray, fs: float) -> float:
+    """Alpha ratio: level in 1-5 kHz minus level in 50 Hz-1 kHz (dB)."""
+    hi = signal.sosfilt(signal.butter(4, [1000.0, 5000.0], btype="band", fs=fs, output="sos"), y)
+    lo = signal.sosfilt(signal.butter(4, [50.0, 1000.0], btype="band", fs=fs, output="sos"), y)
+    return float(10.0 * np.log10(np.mean(hi ** 2) / max(np.mean(lo ** 2), 1e-30)))
+
+
+def high_shelf(x: np.ndarray, fs: float, gain_db: float, f0: float = 1000.0, q: float = 0.7071) -> np.ndarray:
+    """Second-order high shelf (RBJ cookbook): unity at low frequencies, gain_db above f0."""
+    A = 10.0 ** (gain_db / 40.0)
+    w0 = 2.0 * np.pi * f0 / fs
+    alpha = np.sin(w0) / (2.0 * q)
+    cw = np.cos(w0)
+    b = np.array([A * ((A + 1) + (A - 1) * cw + 2 * np.sqrt(A) * alpha),
+                  -2 * A * ((A - 1) + (A + 1) * cw),
+                  A * ((A + 1) + (A - 1) * cw - 2 * np.sqrt(A) * alpha)])
+    a = np.array([(A + 1) - (A - 1) * cw + 2 * np.sqrt(A) * alpha,
+                  2 * ((A - 1) - (A + 1) * cw),
+                  (A + 1) - (A - 1) * cw - 2 * np.sqrt(A) * alpha])
+    return signal.lfilter(b / a[0], a / a[0], x)
+
+
 def effort_change(x: np.ndarray, fs: float, schedule: list[tuple[float, float]], tilt_db_per_db: float = 0.5,
                   fade_s: float = 0.4) -> np.ndarray:
     """Applies vocal-effort changes: schedule = [(start_s, delta_db), ...] (piecewise constant,
-    crossfaded). A change of delta dB (negative = softer) scales the level by delta and the
-    region above ~1 kHz by an extra tilt_db_per_db * delta (first-order high shelf)."""
+    crossfaded). A change of delta dB (negative = softer) scales the level by delta and changes the
+    alpha ratio by tilt_db_per_db * delta: a second-order high shelf at 1 kHz whose gain is found
+    numerically (bisection on this very signal), so the spectral change matches the literature
+    slope by construction instead of by a filter-shape guess. (A first-order shelf with gain
+    0.5 delta, used first, changed the alpha ratio by only ~0.2-0.25 dB per dB: half the target.)"""
     n = x.size
     deltas = sorted({d for _, d in schedule})
+    a0 = alpha_ratio_db(x, fs)
     versions = {}
     for d in deltas:
         if d == 0.0:
             versions[d] = x.copy()
             continue
-        hf_db = tilt_db_per_db * d
-        g = 10.0 ** (hf_db / 20.0)
-        # First-order high shelf: H(s) = (s g + w0) / (s + w0), w0 = 2 pi 1 kHz.
-        w0 = 2.0 * np.pi * 1000.0
-        b, a = signal.bilinear([g, w0], [1.0, w0], fs=fs)
-        versions[d] = signal.lfilter(b, a, x) * 10.0 ** (d / 20.0)
+        target = tilt_db_per_db * d
+        lo, hi = 4.0 * target, 0.0          # shelf gain search interval (dB)
+        for _ in range(30):
+            mid = 0.5 * (lo + hi)
+            change = alpha_ratio_db(high_shelf(x, fs, mid), fs) - a0
+            if change > target:
+                hi = mid
+            else:
+                lo = mid
+        shelved = high_shelf(x, fs, 0.5 * (lo + hi))
+        # Level: scale so that the overall level changes by exactly delta dB.
+        g = 10.0 ** (d / 20.0) * np.sqrt(np.mean(x ** 2) / max(np.mean(shelved ** 2), 1e-30))
+        versions[d] = shelved * g
     weights = {d: np.zeros(n) for d in deltas}
     starts = [int(s * fs) for s, _ in schedule] + [n]
     for i, (s, d) in enumerate(schedule):

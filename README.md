@@ -1,14 +1,15 @@
 # ZYGOTE COMP
 
 **An original adaptive vocal dynamics processor — VST3, C++20, JUCE.**
-Deterministic, zero-latency DSP that treats sibilants, plosive pops, consonant onsets, breaths and
-pauses differently from the vowels it levels.
+Deterministic DSP that treats sibilants, plosive pops, consonant onsets, breaths and pauses
+differently from the vowels it levels, brings **strong and weak syllables to one level**, and brings
+**a voice that moved away from the microphone back to the level of the close voice**.
 
-![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.1.png)
+![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.2.png)
 
-> **Status: v0.1.0 — early development release.** The engine is verified by 58 automated tests and
-> by measurements on a labelled synthetic vocal corpus. It has **not yet** been validated with
-> listening tests or tuned on a corpus of real vocal recordings. Feedback is welcome.
+> **Status: v0.2.0.** The engine is verified by 76 automated tests and by measurements on labelled
+> synthetic vocal material (synthetic voice, first-order room and microphone model). It has **not
+> yet** been validated with listening tests or tuned on real vocal recordings. Feedback is welcome.
 
 ---
 
@@ -24,6 +25,15 @@ events that should not all receive the same gain reduction:
 - a **sustained note** should not get the same release as a short syllable;
 - an **expressive performance** should not be turned into a flat signal.
 
+Two things compressors handle particularly badly:
+
+- **uneven syllables.** A compressor reacts to the instantaneous envelope: it cuts a strong syllable
+  while deforming it, cannot lift a weak syllable without lifting everything, and its release makes
+  each syllable's gain depend on the previous one;
+- **changing distance.** When a talker leans back, the level drops, a directional microphone loses
+  its low end and the room grows. A compressor or leveler cannot tell this apart from the talker
+  deliberately speaking more softly, so it either flattens expression or ignores the movement.
+
 ZYGOTE COMP implements the **ZYGOTE Adaptive Vocal Dynamics Architecture (AVDA)**: cooperating
 analysis engines that change *what the gain computers see* and *how they recover*, instead of
 multiplying several independent gain reductions. Every adaptive decision is a product of
@@ -32,9 +42,17 @@ machine-learning dependency.
 
 ## Highlights
 
-- **Seven cooperating engines**: peak control, vocal leveling, articulation preservation,
-  sibilance protection, plosive management, phrase memory and gain coordination.
-- **Zero latency** by default; mono and stereo (linked gain keeps the stereo image).
+- **Nine cooperating engines**: peak control, vocal leveling, articulation preservation, sibilance
+  protection, plosive management, phrase memory, gain coordination, and (new in 0.2)
+  **syllable-synchronous gain** and **distance compensation**.
+- **Syllable leveling**: one gain per syllable, held over its vowel, so strong syllables come down
+  and weak ones come up without being reshaped. A *Target* control chooses where they meet (strong
+  down to weak, typical, weak up to strong) and a *Tolerance* keeps natural stress contrast.
+- **Distance compensation**: restores the level (and optionally the lost proximity-effect low end)
+  of a voice that moved away, while changes of vocal effort — recognised by the darker spectral
+  tilt of a softer voice — are largely left alone. *LEARN CLOSE* fixes the reference.
+- **Zero latency** by default, **optional lookahead** (5–40 ms, reported to the host); mono and
+  stereo (linked gain keeps the stereo image).
 - **Seven operating modes** that are different DSP strategies, not just presets: Natural, Studio,
   Intimate, Broadcast, Singing, Power Vocal, Transparent.
 - **Split-band de-essing** only for sibilance that is excessive for *that* voice, and a **dynamic
@@ -44,33 +62,35 @@ machine-learning dependency.
   hysteresis, never touching a control you have moved yourself.
 - **Optional circuit-inspired colour** (FET-inspired, transformer-inspired), off by default and
   bit-exact when off.
-- **123 authored factory presets** in 8 categories, plus user presets and favourites.
+- **139 authored factory presets** in 9 categories, plus user presets and favourites.
 - **Clear metering**: input/output/gain-reduction meters and a scrolling view that shows each
-  engine's contribution separately.
-- **Real-time safe**: no allocations, locks or file access on the audio thread (enforced by tests);
-  identical output for any host block size.
+  engine's contribution separately, including syllable and distance gains.
+- **Real-time safe**: no allocations, locks or file access on the audio thread (enforced by tests,
+  with every engine and the lookahead active); identical output for any host block size.
 
 ## How it works
 
 ```
- input ─► input gain ─┬─────────────────────────────────────────────────────────────► dry
+ input ─► input gain ─┬───────────────────────────────────────────────► (delayed by the lookahead) ─► dry
                       │
-          band analysis (TPT state-variable filters): very-low, plosive, body, sibilance, high
+          band analysis (TPT state-variable filters): very-low, plosive, body, sibilance, high, K-weighted
                       │
       ┌───────────────┼────────────────┬──────────────────┬─────────────────┐
   Phrase Memory   Articulation      Sibilance           Plosive        (context)
   activity, noise   detector         detector           detector
   floor, phrase        └── masks: remove each event from the detectors ──┘
   level, density                        │
-      │                composite sidechains (never above unity gain)
+      │       H Syllable-Synchronous Gain ─┐   G_pre = g_syllable + g_distance
+      │       I Distance Compensation    ──┘   (dB, applied before the leveler)
       ▼                     │                          │
   Vocal Leveler  (RMS, soft knee, two-state         Peak Control (post-leveler domain,
   release memory, pause/breath freeze,              density-adaptive release, safety
   articulation relief, optional lift)               limiter referred to the real output)
       └──────────────────► Gain Coordinator ◄────────┘
-                  GR = soft budget(GR_leveler + GR_peak)   (serial composition in dB)
+             GR = soft budget(GR_leveler + GR_peak);  gain = Amount · (G_pre + lift − GR)
                       │
-   audio path:  gain × (input − de-ess bell cut − dynamic low shelf) ─► colour (optional) ─► mix ─► output
+   audio path (delayed by the lookahead):
+   gain × (input − de-ess bell cut − dynamic low shelf) ─► proximity shelf ─► colour ─► mix ─► output
 ```
 
 Key design choices (full equations in [docs/DSP_MATHEMATICS.md](docs/DSP_MATHEMATICS.md)):
@@ -79,22 +99,84 @@ Key design choices (full equations in [docs/DSP_MATHEMATICS.md](docs/DSP_MATHEMA
   removed from what the compressor *sees*; the removal is built as a complement of the opposite band,
   `(1 − m)·x + m·HP(x)`, so it can never boost any frequency.
 - **Peak control is computed after the leveler's reduction**, so adding the two reductions in dB is
-  exactly a serial chain with a shared detector — no double counting and no added latency.
+  exactly a serial chain with a shared detector — no double counting and no added latency. The
+  syllable and distance gains are composed the same way, before the leveler.
 - **Release depends on gain-reduction history**: a slow memory state charges only during sustained
   compression, giving a fast partial release followed by a slow one (the behaviour documented for
   optical levelers, obtained without modelling a photocell).
 - **Gated leveling**: in pauses and breaths the release slows towards a 5 s drift, so the noise
   floor is not lifted (a principle known from broadcast AGCs, adopted here, not claimed as new).
 
+## Syllable leveling and distance compensation (new in 0.2)
+
+**Syllable-Synchronous Gain.** Vocalic nuclei are detected causally on the body band with dB
+hysteresis and voicing/breath/pop gates. Each syllable's level is the maximum of a K-weighted
+short-term loudness proxy over its nucleus; it is compared with a robust recursive estimate of the
+recent syllable levels (a sliding median was rejected: with alternating stress it flips between the
+two levels and the syllables swap places). The syllable receives one gain — a fraction of its
+deviation beyond the tolerance, limited by Max Boost / Max Cut and by a 20 dB noise margin — held
+over the nucleus; between nuclei the gain returns to 0 dB, so consonants keep their own level and the
+background is not modulated. At zero latency cuts start about 10 ms and boosts about 25 ms into a
+syllable; with 20–40 ms of lookahead the gain is in place before the syllable reaches the output.
+
+**Distance Compensation.** A level deficit against the talker's own close reference is compensated
+unless the spectral tilt explains it: a softer voice is darker (the alpha ratio rises by 0.4–0.7 dB
+per dB of level with vocal effort), a talker who moves away from a cardioid gets brighter (lost
+proximity effect). The tilt is measured inside vowel nuclei, cleaned of each band's noise floor and
+averaged over about ten vowels; modulation depth (room) is a secondary cue only. Gain rises with the
+response time, falls four times faster, holds in pauses, and is limited so that only a voice at least
+12 dB above the noise floor is lifted and the lifted noise stays 25 dB below the close voice. The
+room's reverberation is not removed — no deterministic real-time method can do that reliably.
+
 ## Measured results
+
+### Syllables and distance (M10, labelled synthetic material)
+
+Equal-work rule: conventional compressors are calibrated to give the **same within-phrase syllable
+spread** as AVDA (with 20 ms lookahead); then side effects are compared. Male speech, alternating
+±4 dB stress plus 2 dB random variation per syllable:
+
+| Processor (same output spread 2.06 dB, input 5.09 dB) | Adjacent-syllable difference ↓ | Gain variation inside a syllable ↓ | Consonant/vowel ratio change | Noise lifted in pauses ↓ |
+|---|---|---|---|---|
+| **AVDA syllable engine, 20 ms lookahead** | **1.75 dB** (from 8.05) | 0.12 dB | +1.85 dB | **−0.45 dB** |
+| AVDA syllable engine, zero latency | 1.66 dB | 0.53 dB | +1.72 dB | −0.22 dB |
+| Fast RMS compressor (5/60 ms, 4:1) | 2.90 dB | 0.34 dB | +4.47 dB | +4.60 dB |
+| Fast peak compressor (1/60 ms, 4:1) | 2.78 dB | 0.05 dB | +3.55 dB | +5.45 dB |
+| AVDA v0.1 leveler (Studio, 4:1) | 2.55 dB | 0.46 dB | +6.30 dB | +4.60 dB |
+
+Female speech behaves the same way (adjacent difference 1.9 dB vs 2.9–3.1 dB, pauses −0.2 dB vs
++3.8–4.2 dB). Sung vocals (Singing-mode sensitivity 6 dB): spread 4.40 → 1.83 dB with 0.11 dB of gain
+variation inside notes, against 0.66–1.09 dB for the compressors at the same spread.
+
+Distance: the talker moves between 8 cm and 25 / 40 / 80 cm from a cardioid in a room with a 0.8 m
+critical distance (first-order model: 1/r direct field with proximity effect, constant reverberant
+field). Vocal effort: the same talker, always at 8 cm, speaks 5 / 8 / 12 dB more softly with the
+spectral tilt of lower effort. *Effort leak* = fraction of a deliberate effort drop that is undone.
+
+| Processor | Close − far level, 40 cm (in 15.6 dB) | 25 cm (in 13.1 dB) | 80 cm (in 19.3 dB) | Effort leak −5 / −8 / −12 dB ↓ |
+|---|---|---|---|---|
+| **AVDA distance, Effort Guard 75 %** | **3.2 dB** | **2.3 dB** | 6.8 dB | **21 / 27 / 36 %** |
+| AVDA distance, Effort Guard 100 % | 3.2 dB | 2.3 dB | 6.8 dB | 15 / 18 / 29 % |
+| AVDA distance, Effort Guard 0 % | 3.2 dB | 2.3 dB | 6.7 dB | 60 / 85 / 73 % |
+| Slow RMS compressor (50/1000 ms, 4:1), same average correction | 4.7 dB | 4.2 dB | 5.4 dB | 67 / 69 / 70 % |
+
+What this shows, honestly: the syllable engine evens syllables with far smaller side effects than
+compressors at the same evenness (it does not lift pauses and changes the consonant/vowel balance
+much less); at zero latency it deforms the start of a syllable more than with lookahead. The distance
+engine recovers ~12 dB of a 15 dB drop and keeps most of a deliberate effort change, while a slow
+compressor flattens effort and distance alike. At 80 cm the noise margin limits the correction by
+design, and in the pauses of distant passages the room noise rises by the gain applied (11–12 dB
+here): limit *Max Gain* if that matters. The effort guard is imperfect (21–36 % leak). Full tables,
+ablations and limitations: [Analysis/Reports/M10_REPORT.md](Analysis/Reports/M10_REPORT.md).
+
+### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB)
 
 Equal-work comparison on the labelled synthetic vocal corpus: every processor's threshold is
 calibrated so that vowels receive **6.0 dB** of average gain reduction; then side effects are
 compared. Baselines are conventional designs from the literature (peak, RMS, crest-factor
 adaptive, dual release, dual front-end with gate freeze), RMS and dual front-end also with an 80 Hz
-sidechain high-pass. Lower is better.
-
-"Best conventional" is the best value among all eight baseline configurations (which one in brackets).
+sidechain high-pass. Lower is better. "Best conventional" is the best value among all eight baseline
+configurations (which one in brackets).
 
 | Scenario | Metric | Best conventional | **AVDA** |
 |---|---|---|---|
@@ -102,26 +184,22 @@ sidechain high-pass. Lower is better.
 | Male speech | pop thump left in the output (pop residual) | −0.57 dB (E) | **−1.92 dB** |
 | Female speech | pop residual | +0.96 dB (C) | **+0.03 dB** |
 | Strong pops (+10…+18 dB) | pop residual | **−4.93 dB (C)** | −3.80 dB |
-| Strong pops | broadband reduction during / voice ducked after the pop | +4.35 / +0.10 dB (C) | +1.14 / −0.30 dB |
+| Strong pops | broadband reduction during / voice ducked after the pop | +4.35 / +0.10 dB (C) | +1.15 / −0.30 dB |
 | Male speech | noise lifted in pauses | **2.10 dB (E)** | 3.94 dB |
 | Male speech | level standard deviation | **1.41 dB (B + HPF)** | 1.46 dB |
 
-What this shows, honestly: AVDA is clearly best at keeping harsh sibilance from pulling the voice
-down and at reducing ordinary pops. On strong pops the crest-factor-adaptive baseline (C) removes
-more of the thump by compressing the whole signal during the pop; AVDA removes less but with far
-less broadband reduction (C is also the worst baseline on harsh sibilance, +1.54 dB, and attenuates
-consonants, ΔCVR −1.8 dB). In pauses AVDA sits between fast compressors (~1.8 dB better) and slow
-levelers (~1.8 dB worse), a deliberate trade-off with level consistency and phrase endings.
-Per-engine ablation: sibilance engine ~1.6 dB on harsh sibilance, plosive engine 2.4–2.6 dB of pop
-reduction, phrase memory ~2 dB less lift of noise and breaths. Full report, metrics and
-limitations: [Analysis/Reports/M3_REPORT.md](Analysis/Reports/M3_REPORT.md).
+AVDA is clearly best at keeping harsh sibilance from pulling the voice down and at reducing ordinary
+pops. On strong pops the crest-factor-adaptive baseline (C) removes more of the thump by compressing
+the whole signal during the pop; AVDA removes less but with far less broadband reduction. In pauses
+AVDA sits between fast compressors and slow levelers, a deliberate trade-off with level consistency
+and phrase endings. Full report: [Analysis/Reports/M3_REPORT.md](Analysis/Reports/M3_REPORT.md).
 
-*These numbers describe a synthetic corpus. They are not a claim of perceptual superiority;
-listening tests and real recordings are the next validation step.*
+*All numbers describe synthetic material. They are not a claim of perceptual superiority; listening
+tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.1.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.2.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -130,6 +208,8 @@ listening tests and real recordings are the next validation step.*
 
 Requirements: Windows 10/11 64-bit and a VST3 host. The binary uses the static MSVC runtime, so no
 redistributable is needed. It is not code-signed yet. A standalone application is also provided.
+Sessions and presets saved with 0.1 open in 0.2 and sound exactly as before (every new engine
+starts off).
 
 ## Quick start
 
@@ -138,30 +218,40 @@ redistributable is needed. It is not code-signed yet. A standalone application i
    the processing strategy and keeps your settings.
 3. Lower **Threshold** until the **GR** meter shows 3–6 dB on loud phrases.
 4. Use **Amount** to dose everything at once (0 % is fully transparent).
-5. Match levels with **Output**, or enable **AUTO GAIN** for loudness-matched comparisons.
+5. Uneven syllables? Turn up **Syllable**. A talker drifting away from the microphone? Turn up
+   **Distance** (and press **LEARN CLOSE** while they are close). For the best syllable leveling set
+   **LOOKAHEAD** to 20–40 ms.
+6. Match levels with **Output**, or enable **AUTO GAIN** for loudness-matched comparisons.
 
 Or enable **AUTO**, play 10–20 seconds of voice, and let it propose threshold, ratio, de-essing,
 pop protection, lift and sidechain filtering.
 
 ## Operating modes
 
-| Mode | Intended for | Strategy |
-|---|---|---|
-| Natural | expressive voice, minimal intervention | slow detector, strong phrase memory, peak control as safety only |
-| Studio | general use | balanced values on every engine |
-| Intimate | close-miked speech | strong pop protection, full pause freeze, upward lift |
-| Broadcast | consistent speech | firm peak control, lift, full pause freeze |
-| Singing | sung vocals, sustained notes | slow detector that does not track vibrato, high memory |
-| Power Vocal | dense, upfront vocals | fast detector, tight peaks, no freeze |
-| Transparent | predictable control | soft-knee RMS compressor with every adaptive behaviour disabled |
+| Mode | Intended for | Strategy | Suggested syllable / distance |
+|---|---|---|---|
+| Natural | expressive voice, minimal intervention | slow detector, strong phrase memory, peak control as safety only | off |
+| Studio | general use | balanced values on every engine | off |
+| Intimate | close-miked speech | strong pop protection, full pause freeze, upward lift | Syllable 20 % |
+| Broadcast | consistent speech | firm peak control, lift, full pause freeze | Syllable 30 %, Distance 40 % |
+| Singing | sung vocals, sustained notes | slow detector that does not track vibrato, high memory | Syllable 15 %, Sensitivity 6 dB |
+| Power Vocal | dense, upfront vocals | fast detector, tight peaks, no freeze | Syllable 25 % |
+| Transparent | predictable control | soft-knee RMS compressor with every adaptive behaviour disabled | off |
 
 ## Controls
 
 | Control | Function |
 |---|---|
 | Threshold | level (power dB) where leveling starts; a full-scale sine reads −3 dB |
-| Amount | depth of every dynamic action (gain reduction, lift, de-essing, pop cut) |
+| Amount | depth of every dynamic action (gain reduction, lift, de-essing, pop cut, syllable and distance gains) |
 | Attack / Release | leveler time constants (63 % convention); Phrase Memory adds a slower second release stage |
+| **Syllable** | fraction of the syllable-to-syllable level difference that is corrected |
+| Target / Max Boost / Max Cut | where syllables meet (weak ↔ strong) and the limits of the per-syllable gain |
+| Tolerance / Speed / Sensitivity / Context | natural contrast kept, transition time, syllable splitting, reference length |
+| **Distance** | fraction of a distance-caused level drop that is restored |
+| Max Gain / Response / Effort Guard / Proximity | gain limit, reaction time, protection of deliberate dynamics, low-end restoration |
+| LEARN CLOSE / AUTO REFERENCE | fix the close reference now / return to automatic tracking |
+| Lookahead | Off (zero latency) or 5–40 ms, reported to the host |
 | Ratio / Knee | leveler curve |
 | Peak Ceiling | peak-control threshold relative to Threshold |
 | Articulation | protects consonant onsets from compression |
@@ -182,14 +272,20 @@ AUTO analyses only active voice — level distribution, dynamic range, phrase-to
 sibilance, pops, low-frequency balance and noise floor — and, once enough voice has been heard
 (≈10 s), adjusts threshold, ratio, de-essing, pop protection, lift and sidechain HPF with hysteresis.
 A control you move yourself is never touched again by AUTO; **Apply Recommended** applies everything
-at once and clears those overrides. AUTO never tries to infer gender, identity, emotion or words.
+at once and clears those overrides. AUTO never tries to infer gender, identity, emotion or words, and
+it does not touch the syllable and distance controls.
 
 ## Presets
 
-123 factory presets in eight categories: Spoken Voice, Singing, Microphone and Recording, Dynamic
-Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility. Each preset states its
-intended source, intended result and limitations (preset menu **…** → *About this preset*). Presets
-assume vocals peaking around −10…−6 dBFS; adjust Threshold or Input to your level.
+139 factory presets in nine categories: Spoken Voice, Singing, Microphone and Recording, Dynamic
+Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility and the new **Syllable
+and Distance** (Even Syllables, Strong Syllables Down, Weak Syllables Up, Stress-Preserving Leveler,
+Rap Syllable Tightener, Distance Rescue, Moving Presenter, Lean-Back Podcast Guest, Off-Axis Singer,
+...). In 0.2 every existing preset received an explicit setting for the two new engines (on where the
+source benefits, off for multi-voice buses, character presets, fixed-distance headsets and phone
+audio). Each preset states its intended source, intended result and limitations (preset menu **…** →
+*About this preset*). Presets assume vocals peaking around −10…−6 dBFS; adjust Threshold or Input to
+your level. Presets never change the lookahead.
 
 User presets are stored as versioned, human-readable JSON in `Documents\ZYGOTE COMP\Presets\User`.
 The factory library is authored in [Presets/Authoring/factory_presets.py](Presets/Authoring/factory_presets.py)
@@ -201,10 +297,11 @@ bit-for-bit reproducibility).
 | | |
 |---|---|
 | Format | VST3 (Windows x64), Standalone |
-| Latency | 0 samples |
+| Latency | 0 samples by default; with lookahead `round(ms × fs / 1000)` samples (e.g. 960 at 48 kHz for 20 ms), reported to the host |
 | Channels | mono → mono, stereo → stereo (linked gain) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
-| CPU (heaviest settings, stereo, one core of the development machine) | ~1.2 % at 44.1/48 kHz, ~2.6–3 % at 96 kHz, ~5–6 % at 192 kHz |
+| Parameters | 39 (state version 2; older sessions are migrated) |
+| CPU (worst case: every engine, 20 ms lookahead, stereo, one core of the development machine) | ~2.3–3.3 % at 44.1/48 kHz, ~5 % at 96 kHz, ~9–10 % at 192 kHz |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 
 ## Building from source
@@ -222,17 +319,19 @@ Options: `-Config Debug`, `-Target <name>`, `-NoTests`, `-Clean`. Artifacts:
 
 ## Testing and measurement
 
-- **58 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
+- **76 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
   invariants (bit-exact transparency at Amount 0, zero allocations, block-size invariance,
-  stability on silence/DC/square waves/NaN), plug-in integration, preset regression, AUTO, and
-  **hosting of the built VST3** through JUCE's VST3 host implementation.
+  stability on silence/DC/square waves/NaN), syllable equalisation, distance versus effort, noise
+  margins, lookahead latency and exact delays, session migration, plug-in integration, preset
+  regression, AUTO, and **hosting of the built VST3** through JUCE's VST3 host implementation.
 - **Python measurement harness** driving the production DSP through the offline renderer
   `zygote_render`:
 
 ```powershell
 uv venv .venv --python 3.11; uv pip install --python .venv\Scripts\python.exe numpy scipy matplotlib
-.venv\Scripts\python.exe Analysis\Python\run_m2_baselines.py     # static curves, time constants
-.venv\Scripts\python.exe Analysis\Python\run_m3_comparison.py    # AVDA vs baselines, ablation
+.venv\Scripts\python.exe Analysis\Python\run_m2_baselines.py            # static curves, time constants
+.venv\Scripts\python.exe Analysis\Python\run_m3_comparison.py           # AVDA vs baselines, ablation
+.venv\Scripts\python.exe Analysis\Python\run_m10_syllable_distance.py   # syllables, distance, effort
 ```
 
 - Tools: `zygote_perf` (CPU cost), `zygote_ui_snapshot` (renders the editor to PNG without a host).
@@ -244,7 +343,7 @@ Source/DSP/            JUCE-independent C++20 DSP library (all signal processing
 Source/PluginProcessor, PluginEditor, Parameters, Presets, UI, Utilities   plug-in side
 Tools/                 offline renderer, CPU measurement, UI snapshot
 Tests/                 unit, integration, preset regression, VST3 hosting tests
-Analysis/Python/       measurement harness, synthetic labelled vocal corpus
+Analysis/Python/       measurement harness, synthetic labelled vocal corpus, room/effort models
 Presets/               factory presets (JSON) and their authoring script
 docs/                  research, mathematics, architecture, protocol, manual, roadmap, log
 ```
@@ -253,19 +352,26 @@ docs/                  research, mathematics, architecture, protocol, manual, ro
 
 The engineering documentation is currently written in **Italian**:
 [research report](docs/RESEARCH.md) (sources, reference hardware, component physics, DSP
-literature, vocal acoustics, commercial landscape, validation methods),
-[DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](docs/ARCHITECTURE.md),
+literature, vocal acoustics, commercial landscape, validation methods, and the syllable / distance
+research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](docs/ARCHITECTURE.md),
 [measurement protocol](docs/MEASUREMENT_PROTOCOL.md), [user manual](docs/USER_MANUAL.md),
 [roadmap](docs/DEVELOPMENT_ROADMAP.md), [development log](docs/DEVELOPMENT_LOG.md),
 [changelog](CHANGELOG.md).
 
 ## Known limitations
 
-- No lookahead: the first instants of a transient faster than the attack can exceed Peak Ceiling.
+- Everything is tuned and measured on synthetic material; tuning on licensed real recordings and
+  listening tests are pending.
+- Without lookahead the first instants of a transient faster than the attack can exceed Peak
+  Ceiling, and the gain of a weak syllable arrives after the start of the syllable.
+- Syllable leveling follows vowel nuclei, not words: very fast, fused syllables are grouped; in
+  singing use Sensitivity 6 dB or vibrato splits long notes.
+- Distance compensation does not remove room reverberation; in noisy rooms the noise margin limits
+  the correction of very distant voices and the room noise in distant passages rises with the gain;
+  the effort guard still lets 15–36 % of a deliberate effort drop through in the measurements; in
+  singing a register change can look like an effort change; it is blind on narrow-band (telephone)
+  audio.
 - Pops whose energy lies almost entirely above 60 Hz are detected less reliably.
-- Detector thresholds are tuned on a synthetic corpus; tuning on licensed real recordings is pending.
-- In pauses and breaths noise is lifted less than by a fast compressor but more than by a very slow
-  leveler (trade-off for level consistency and intelligible phrase endings).
 - Windows only for now; the binary is not code-signed.
 
 ## License
@@ -276,4 +382,6 @@ dual licence. Third-party components and trademarks: [THIRD_PARTY_NOTICES.md](TH
 
 VST is a registered trademark of Steinberg Media Technologies GmbH. LA-2A, 1176, dbx and SSL are
 trademarks of their respective owners and are cited in the documentation only as engineering
-references; ZYGOTE COMP is not affiliated with, endorsed by, or an emulation of any of them.
+references; ZYGOTE COMP is not affiliated with, endorsed by, or an emulation of any of them. Product
+names cited in the research notes (e.g. Waves Vocal Rider, iZotope, Melodyne, Auphonic, WebRTC) are
+used only to describe publicly documented prior art.

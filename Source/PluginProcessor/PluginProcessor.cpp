@@ -104,6 +104,7 @@ void ZygoteCompProcessor::handleDistanceCommand() noexcept
             break;
         case kDistanceRestore:
             avda.restoreDistanceReference (restoreLevel.load (std::memory_order_relaxed),
+                                           restoreLevelSlow.load (std::memory_order_relaxed),
                                            restoreTilt.load (std::memory_order_relaxed),
                                            restoreDepth.load (std::memory_order_relaxed));
             break;
@@ -148,6 +149,7 @@ void ZygoteCompProcessor::publishMeters() noexcept
     if (dc.isPinned())
     {
         publishedLevel.store (dc.levelReferenceDb(), relaxed);
+        publishedLevelSlow.store (dc.slowLevelReferenceDb(), relaxed);
         publishedTilt.store (dc.tiltReferenceDb(), relaxed);
         publishedDepth.store (dc.depthReferenceDb(), relaxed);
     }
@@ -192,6 +194,7 @@ void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         juce::ValueTree ref (kDistanceReferenceType);
         ref.setProperty ("level", restorePending ? restoreLevel.load() : publishedLevel.load(), nullptr);
+        ref.setProperty ("levelSlow", restorePending ? restoreLevelSlow.load() : publishedLevelSlow.load(), nullptr);
         ref.setProperty ("tilt", restorePending ? restoreTilt.load() : publishedTilt.load(), nullptr);
         ref.setProperty ("depth", restorePending ? restoreDepth.load() : publishedDepth.load(), nullptr);
         tree.appendChild (ref, nullptr);
@@ -226,6 +229,7 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
     if (ref.isValid())
     {
         restoreLevel.store ((double) ref.getProperty ("level", 0.0));
+        restoreLevelSlow.store ((double) ref.getProperty ("levelSlow", ref.getProperty ("level", 0.0)));
         restoreTilt.store ((double) ref.getProperty ("tilt", 0.0));
         restoreDepth.store ((double) ref.getProperty ("depth", 0.0));
         distanceCommand.store (kDistanceRestore, std::memory_order_release);
