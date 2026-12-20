@@ -174,7 +174,49 @@ frame per sibilanti, plosive, respiri, pause, code di frase, vocali tenute. Divi
 **Stato**: da costituire — servono registrazioni del proprietario o l'approvazione di dataset
 specifici (nome, licenza, fonte, dimensione) prima di qualsiasi download.
 
-## 8. Test di ascolto
+## 8. Livellamento sillabico e compensazione della distanza (M10, v0.2)
+
+Script: `Analysis/Python/run_m10_syllable_distance.py` → `Analysis/Reports/M10_REPORT.md` e
+`generated/m10/results.json`. Materiale sintetico ed etichettato (§3); i risultati non sostituiscono
+le registrazioni reali (§7) né i test di ascolto (§9).
+
+**Corpus sillabico.** Il generatore del corpus vocale (`zc/voice.py`) accetta `stress_db` (accento
+alternato ±s sulle sillabe successive) e `syllable_jitter_db` (σ di un livello casuale per
+sillaba); con i valori di default (0) il corpus e la sua sequenza casuale restano quelli di v0.1.
+Corpora: parlato maschile e femminile (±4 dB, σ 2 dB), canto maschile (±3 dB, σ 2 dB).
+
+**Metriche sillabiche** (`zc/syllable_metrics.py`), sui nuclei vocalici etichettati senza i primi
+e ultimi 30 ms, uscita riallineata della latenza del processore:
+- *dispersione*: deviazione standard dei livelli dei nuclei dentro ogni frase, media sulle frasi;
+- *adiacente*: differenza media |ΔL| fra sillabe consecutive;
+- *variazione interna*: deviazione standard del guadagno (uscita − ingresso, finestre di 10 ms)
+  dentro ogni nucleo — quanto il processore deforma la sillaba stessa;
+- *correlazione guadagno/livello*: fra guadagno medio per sillaba e scarto di livello della sillaba
+  (−1 = correzione perfettamente proporzionale);
+- ΔCVR e rumore delle pause alzato come in §5.
+
+**Regola di confronto a parità di lavoro.** I compressori di confronto (RMS veloce 5/60 ms,
+picco veloce 1/60 ms, leveler AVDA di v0.1) sono calibrati per bisezione sulla soglia fino a
+ottenere **la stessa dispersione d'uscita** del motore sillabico con lookahead 20 ms; si confrontano
+poi gli effetti collaterali (variazione interna, ΔCVR, rumore nelle pause).
+
+**Distanza.** `zc/acoustics.py`: campo diretto 1/r con effetto di prossimità del primo ordine
+(cardioide, $|H| = \sqrt{1+(f_c/f)^2}$, $f_c = c/4\pi r$, plateau a 20 Hz) + campo riverberante
+costante (coda esponenziale sintetica, T60 0,45 s) uguale al diretto alla distanza critica
+$r_c$ = 0,8 m (Etter 2013); percorso a tratti 8 cm → 40 cm → 8 cm → 80 cm → 8 cm → 25 cm con
+dissolvenze di 0,6 s; versione con microfono omni (senza prossimità). Corpus di **sforzo**: sempre a
+8 cm, tratti più piani di 8 / 12 / 5 dB con inclinazione spettrale di 0,5 dB per dB sopra 1 kHz
+(alpha ratio, Sundberg & Nordenberg 2006). Rumore rosa a −66 dBFS aggiunto dopo la simulazione.
+Metriche (da 2 s dopo ogni cambio): differenza vicino − lontano dei nuclei vocalici in ingresso e in
+uscita; variazione del bilanciamento < 250 Hz / 250–2000 Hz fra vicino e lontano; rumore nelle
+pause dei tratti lontani rispetto ai vicini; **perdita di sforzo** = frazione del calo di sforzo
+annullata. Confronto a parità di correzione media vicino/lontano con un compressore RMS lento
+(50/1000 ms, 4:1).
+
+**Limiti del modello**: niente riflessioni precoci, direttività della sorgente o colorazione fuori
+asse; la voce è sintetica (formanti fisse per vocale); i valori assoluti dipendono dal modello.
+
+## 9. Test di ascolto
 
 Scala fattibile per un piccolo gruppo:
 1. **Udibilità**: ABX in cieco a pari loudness, ≥16 prove per ascoltatore (12/16 corrette ⇒
@@ -191,7 +233,7 @@ Scala fattibile per un piccolo gruppo:
    permutazione o ANOVA a misure ripetute, medie con IC al 95 %, effect size; ipotesi dichiarate
    prima del test.
 
-## 9. Validazione del plugin e degli host
+## 10. Validazione del plugin e degli host
 
 - **Test di hosting automatico**: un eseguibile di test carica il `.vst3` compilato tramite il
   codice di hosting VST3 di JUCE, verifica parametri, stato, latenza, elaborazione a diverse
@@ -204,7 +246,7 @@ Scala fattibile per un piccolo gruppo:
   parametro, salvataggio/riapertura progetto, bypass dell'host, cambio di frequenza di
   campionamento, preset, render offline vs realtime identici, compensazione della latenza.
 
-## 10. Formato dei report
+## 11. Formato dei report
 Ogni report generato contiene: intestazione di tracciabilità (§1.2), obiettivo, segnali, impostazioni
 complete, tabella dei risultati, grafici, confronto con le baseline, **limiti e fallimenti**, comando
 esatto per rigenerarlo.

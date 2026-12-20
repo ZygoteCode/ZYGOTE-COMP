@@ -41,12 +41,22 @@
         │            sidechain composito s_lev, s_pk
         │                     │               │
         ▼                     ▼               ▼
+   H Syllable-Synchronous Gain (nuclei, un guadagno per sillaba) ─┐  G_pre = g_syl + g_dist
+   I Distance Compensation (livello, inclinazione, profondità)  ─┘  (in dB, prima del leveler)
+        │                     │               │
+        ▼                     ▼               ▼
    ┌─────────────── Vocal Leveler ──┐   Peak Control (dominio post-leveler)
    │ RMS → curva → AR + memoria     │   + limitatore di sicurezza sul segnale completo
-   │ congelamento, sollievo, lift   │          │
+   │ congelamento, sollievo, lift   │   (entrambi vedono il livello + G_pre)
    └──────────────┬─────────────────┘          │
-                  └───────► Gain Coordinator ◄─┘   GR_bb = Φ_B(GR_lev + GR_pk); G_bb = a(U − GR_bb) + M
+                  └───────► Gain Coordinator ◄─┘   GR_bb = Φ_B(GR_lev + GR_pk)
+                             G_bb = a(G_pre + U − H_D(GR_bb)) + M
 ```
+
+**Lookahead opzionale (v0.2).** Con D > 0 il percorso audio (x, x_s, x_lo, il dry e l'ingresso del
+bypass) legge copie ritardate di D campioni mentre l'analisi lavora sul segnale non ritardato; le
+richieste di riduzione passano per H_D (massimo scorrevole + media mobile, DSP_MATHEMATICS §13). La
+latenza è riportata all'host; D = 0 è il percorso a latenza zero, identico a v0.1.
 
 ## 3. Moduli software
 
@@ -110,8 +120,15 @@ diversi (test di invarianza alla partizione dei blocchi). Un test intercetta `op
 - ID stringa stabili (`Parameters/ParameterLayout.h`), mai rinominati né riutilizzati; versione
   di parametro nel `juce::ParameterID`.
 - I parametri dell'utente sono onorati in ogni modo; i modi cambiano **strategia** (DSP_MATHEMATICS §6).
-- Stato: `AudioProcessorValueTreeState` serializzato in XML con attributo `stateVersion`; il
-  caricamento migra versioni precedenti.
+- Stato: `AudioProcessorValueTreeState` serializzato in XML con attributo `stateVersion` (2 dalla
+  v0.2); il caricamento migra versioni precedenti: i parametri assenti dalla sessione tornano
+  esplicitamente al loro default (JUCE conserverebbe il valore corrente dell'istanza), così una
+  sessione di v0.1 suona come è stata salvata. Il riferimento appreso della compensazione di
+  distanza è un nodo `DistanceReference` dello stato (livello, inclinazione, profondità), applicato
+  dal thread audio tramite un comando atomico.
+- 39 parametri (v0.2): i 14 nuovi hanno version hint 2 nel `juce::ParameterID`. La latenza segue il
+  parametro Lookahead: il thread audio pubblica il valore in uso, il thread dei messaggi chiama
+  `setLatencySamples`.
 - Parametri continui lisciati nel DSP a frequenza di controllo (30–50 ms) per evitare zipper noise.
 
 ## 7. Preset

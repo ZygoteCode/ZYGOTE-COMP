@@ -101,3 +101,54 @@ Formato: data · milestone · cosa è stato fatto · evidenza (comando/test/misu
   frequenze, stato). Totale: **58/58 test verdi**.
 - Ancora da fare in M8: pluginval / validatore Steinberg (download da approvare), prove manuali in
   REAPER/Cubase/Ableton/FL, corpus vocale reale, test d'ascolto.
+
+## 2026-12-20 · M10 (v0.2) · Sillabe forti/deboli e voce lontana/vicina
+**Richiesta del proprietario**: portare sillabe forti e deboli allo stesso livello (e viceversa) e la
+voce lontana dal microfono al livello di quella vicina, con controlli personalizzabili, preset nuovi
+e aggiornamento di quelli esistenti; da ora ogni blocco di lavoro va committato e pubblicato, e a
+fine giro esce una release (non pre-release) con README aggiornato.
+
+**Ricerca** (2 agenti in parallelo, note con fonti etichettate in `docs/research/research_notes/
+Livellamento sillabe e distanza voce/`, sintesi in RESEARCH §8): rivelazione dei nuclei sillabici,
+accento e loudness, compressione sillabica e comodulazione, integrazione temporale della loudness,
+prior art; legge di distanza con distanza critica (Etter 2013), effetto di prossimità, stima cieca
+di DRR/T60 (ACE), sforzo vocale e inclinazione spettrale, AGC2 di WebRTC, dialogue matching.
+
+**Progetto e implementazione** (DSP_MATHEMATICS §10–13): motore H (Syllable-Synchronous Gain), motore
+I (Distance Compensation), lookahead opzionale 0–40 ms con latenza dichiarata, `DelayLine`,
+`SlidingMax`, `HoldAverage`, shelf basso TPT; 14 parametri nuovi (39), GUI a pagine, latenza
+pubblicata dal thread audio e riportata dal thread dei messaggi, riferimento di distanza appreso
+salvato nella sessione, migrazione delle sessioni v0.1.
+
+**Errori trovati e corretti durante il lavoro** (in ordine):
+1. *Riferimento sillabico a mediana mobile*: con accento alternato la mediana salta fra i due livelli
+   e le sillabe si scambierebbero; visto progettando il test, sostituito da una media ricorsiva
+   robusta (Huber + MAD) prima di scrivere il test definitivo.
+2. *Pavimento di rumore di v0.1* (bug preesistente): partiva dall'inviluppo scarico (−110 dB) e
+   risaliva a 2 dB/s, quindi restava molto sotto il rumore reale per 10–20 s; la guardia di rumore
+   della distanza lasciava passare 12 dB di guadagno su una voce a 15 dB dal rumore. Prima correzione
+   (partire alto, niente aggiornamenti per 90 ms) → nel parlato denso senza pause il pavimento saliva
+   verso i minimi fra le sillabe e bloccava i boost anche con 40 dB di SNR reale; soluzione finale:
+   minimum statistics su 8 s.
+3. *Guadagno sillabico che scivola nel nucleo* (0,6–0,9 dB): la stima con lo smoothing asimmetrico
+   22/50 ms converge alla velocità del release; sostituita da un inviluppo simmetrico di 10 ms.
+   Inoltre la stima precoce faceva fare overshoot ai boost: regola di maturità (prima solo tagli).
+4. *Distanza: pop contati come voce* (segnale dimostrativo dello snapshot): sonorità a 3 bande e gate
+   dei pop; criterio di sonorità più severo per gli indizi di distanza (fricative sopra le vocali).
+5. *Distanza: riferimenti aggiornati solo nei momenti più forti*: l'inclinazione di riferimento
+   diventava quella delle sillabe più sforzate → evidenza di "sforzo" sempre alta, compensazione
+   soppressa; sostituiti da valori tipici abbinati con media simmetrica e avvio rapido.
+6. *Distanza: inclinazione mediata in potenza*: il cambio di timbro arrivava ~2 s dopo il cambio di
+   livello e il guadagno saliva su cambi di sforzo; media in dB (300 ms).
+7. *JUCE e sessioni vecchie*: caricando una sessione priva dei parametri nuovi JUCE conserva il valore
+   corrente dell'istanza; ora i parametri assenti tornano esplicitamente al default.
+8. *Analisi lenta*: dissolvenze della simulazione con `np.convolve` diretto (10¹¹ operazioni) e
+   bilanciamenti di banda rifiltrati a ogni chiamata; passati a FFT e a filtraggio unico.
+
+**Test**: 18 nuovi (76 in totale): equalizzazione di sillabe alternate, convergenza senza scambio,
+direzione del Target, Tolerance, guardia SNR, guadagno applicato = telemetria, voce allontanata,
+calo di sforzo con la pendenza di letteratura, tenuta nelle pause, margine di rumore, learn/pin,
+latenza e ritardo esatto di tutti i percorsi, cambio di lookahead senza clic, invarianza a blocchi e
+zero allocazioni con tutto attivo, migrazione sessioni v0.1, latenza all'host, bypass ritardato,
+riferimento appreso salvato e ripristinato. Tutti i test di v0.1 passano senza modifiche con i
+motori nuovi spenti.

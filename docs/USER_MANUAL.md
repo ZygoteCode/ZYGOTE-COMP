@@ -1,20 +1,28 @@
 # ZYGOTE COMP — Manuale utente
 
-Versione 0.1.0 (anteprima di sviluppo, 20/12/2026). Formato VST3 per Windows (64 bit).
+Versione 0.2.0 (20/12/2026). Formato VST3 per Windows (64 bit), più un'applicazione Standalone.
 
 ## 1. Che cos'è
 ZYGOTE COMP è un processore di dinamica per **voce cantata e parlata**. Oltre a livellare il
 volume come un compressore, distingue gli eventi vocali che un compressore tradizionale tratta
 tutti allo stesso modo: **sibilanti**, **pop delle plosive**, **attacchi consonantici**, **respiri
-e pause**. Ogni decisione è DSP deterministico e spiegabile (nessuna intelligenza artificiale,
-nessuna connessione di rete) e la latenza è **zero**.
+e pause**. Dalla versione 0.2 fa anche due cose che i compressori in genere non sanno fare:
+
+- **porta sillabe forti e deboli allo stesso livello** (e viceversa), con un guadagno per sillaba
+  che non deforma la sillaba stessa (*Syllable*);
+- **porta la voce lontana dal microfono al livello della voce vicina**, distinguendo un cambio di
+  distanza da un cambio di intenzione espressiva (*Distance*).
+
+Ogni decisione è DSP deterministico e spiegabile (nessuna intelligenza artificiale, nessuna
+connessione di rete). La latenza è **zero** per impostazione; un **lookahead** facoltativo
+(5–40 ms, dichiarato al DAW) migliora il livellamento sillabico.
 
 Non fa miracoli: non rimuove rumore, riverbero, distorsione o clipping presenti nella
 registrazione. Quando la sorgente ha problemi che la dinamica non può riparare, il risultato lo
 mostrerà.
 
 ## 2. Installazione
-0. Versione pronta: scarica `ZYGOTE-COMP-v0.1.0-windows-x64-VST3.zip` dalla pagina Releases di
+0. Versione pronta: scarica `ZYGOTE-COMP-v0.2.0-windows-x64-VST3.zip` dalla pagina Releases di
    https://github.com/ZygoteCode/ZYGOTE-COMP ed estrai la cartella `ZYGOTE COMP.vst3`.
 1. Se compili dai sorgenti, il plugin si trova in
    `build\release\Source\ZygoteComp_artefacts\Release\VST3\ZYGOTE COMP.vst3` (cartella).
@@ -24,7 +32,8 @@ mostrerà.
 3. Riesegui la scansione dei plugin nel DAW. Il plugin appare come **ZYGOTE COMP**
    (produttore *ZygoteCode*, categoria *Fx | Dynamics*).
 
-Per compilarlo dai sorgenti vedi `README.md`.
+Le sessioni e i preset salvati con la 0.1 si aprono con la 0.2 e suonano esattamente come prima:
+tutti i motori nuovi partono spenti.
 
 ## 3. Avvio rapido
 1. Inserisci ZYGOTE COMP sulla traccia voce (mono o stereo).
@@ -32,7 +41,9 @@ Per compilarlo dai sorgenti vedi `README.md`.
    **Ctrl+clic** cambia solo la strategia di elaborazione lasciando i tuoi controlli invariati.
 3. Regola **Threshold** finché il meter **GR** mostra 3–6 dB di riduzione sulle frasi forti.
 4. Usa **Amount** per dosare l'intera elaborazione (0 % = completamente trasparente).
-5. Compensa il livello con **Output** oppure attiva **AUTO GAIN** per confronti a pari loudness.
+5. Sillabe irregolari? Alza **Syllable** (riga principale). Voce che si allontana dal microfono?
+   Alza **Distance**.
+6. Compensa il livello con **Output** oppure attiva **AUTO GAIN** per confronti a pari loudness.
 
 In alternativa: attiva **AUTO**, fai suonare almeno 10–20 secondi di voce e lascia che il plugin
 proponga soglia, ratio, de-ess, protezione dai pop, lift e filtro del sidechain.
@@ -40,26 +51,29 @@ proponga soglia, ratio, de-ess, protezione dai pop, lift e filtro del sidechain.
 ## 4. I modi (strategie di elaborazione)
 I modi non sono semplici preset: cambiano costanti interne e regole del motore AVDA.
 
-| Modo | Per che cosa | Carattere della strategia |
-|---|---|---|
-| **Natural** | voce espressiva, intervento minimo | rivelatore lento, molta memoria di frase, picchi solo di sicurezza |
-| **Studio** | uso generale, equilibrato | valori medi su tutti i motori |
-| **Intimate** | parlato a distanza ravvicinata | forte protezione dai pop, congelamento pieno nelle pause, lift |
-| **Broadcast** | parlato costante | controllo dei picchi fermo, lift, congelamento pieno |
-| **Singing** | canto, note tenute | rivelatore lento (non insegue il vibrato), memoria alta |
-| **Power Vocal** | voce densa e in primo piano | rivelatore veloce, picchi stretti, niente congelamento |
-| **Transparent** | controllo prevedibile | compressore RMS a ginocchio morbido senza comportamenti adattivi |
+| Modo | Per che cosa | Carattere della strategia | Sillabe / distanza suggerite |
+|---|---|---|---|
+| **Natural** | voce espressiva, intervento minimo | rivelatore lento, molta memoria di frase, picchi solo di sicurezza | spente |
+| **Studio** | uso generale, equilibrato | valori medi su tutti i motori | spente |
+| **Intimate** | parlato a distanza ravvicinata | forte protezione dai pop, congelamento pieno nelle pause, lift | Syllable 20 % |
+| **Broadcast** | parlato costante | controllo dei picchi fermo, lift, congelamento pieno | Syllable 30 %, Distance 40 % |
+| **Singing** | canto, note tenute | rivelatore lento (non insegue il vibrato), memoria alta | Syllable 15 %, Speed 20 ms |
+| **Power Vocal** | voce densa e in primo piano | rivelatore veloce, picchi stretti, niente congelamento | Syllable 25 % |
+| **Transparent** | controllo prevedibile | compressore RMS a ginocchio morbido senza comportamenti adattivi | spente |
 
 ## 5. Controlli
-**Principali**
+**Riga principale**
 - **Threshold** — livello (potenza, dB) da cui inizia il livellamento. Una sinusoide a fondo scala
   vale −3 dB in questa scala.
-- **Amount** — profondità di tutte le azioni dinamiche (GR, lift, de-ess, taglio pop).
 - **Attack / Release** — costanti di tempo del leveler (convenzione 63 %). Dopo una compressione
   prolungata **Phrase Memory** aggiunge un secondo stadio di rilascio più lento.
+- **Amount** — profondità di tutte le azioni dinamiche (GR, lift, de-ess, taglio pop, sillabe,
+  distanza).
+- **Syllable** — quanto del dislivello fra sillabe viene corretto (vedi §6).
+- **Distance** — quanto del calo di livello dovuto alla distanza viene recuperato (vedi §7).
 - **Mix** — miscela dry/wet (compressione parallela). Input/Output — guadagni prima e dopo.
 
-**Avanzati**
+**Pagina DYNAMICS** (sezione avanzata)
 - **Ratio, Knee** — curva di compressione del leveler.
 - **Peak Ceiling** — soglia del controllo dei picchi, relativa alla soglia principale.
 - **Articulation** — protegge gli attacchi consonantici (meno compressione sulle consonanti).
@@ -75,48 +89,125 @@ I modi non sono semplici preset: cambiano costanti interne e regole del motore A
 - **Character / Drive** — colorazione opzionale *ispirata* a tendenze di circuiti (non
   un'emulazione): *FET-Inspired* aggiunge un'armonica pari che cresce con la riduzione di
   guadagno; *Transformer-Inspired* satura solo le basse frequenze. Off o Drive 0 % = intatto.
+
+**Intestazione e barra in basso**
 - **AUTO GAIN** — compensazione di loudness lenta (≈10 s), utile per confronti A/B onesti.
 - **BYPASS** — bypass senza clic (dissolvenza di 20 ms), collegato al bypass del DAW.
+- **LOOKAHEAD** — Off (latenza zero) oppure 5 / 10 / 20 / 30 / 40 ms. Il DAW compensa la latenza.
+  Conviene cambiarlo a trasporto fermo (durante la riproduzione il cambio è sfumato in 20 ms, ma
+  alcuni DAW aggiornano la compensazione solo al riavvio). I preset non lo cambiano mai.
 
-## 6. AUTO
+## 6. Sillabe forti e deboli allo stesso livello (Syllable)
+Il motore trova i **nuclei vocalici** (la vocale di ogni sillaba), ne misura la loudness e assegna
+a ciascuna sillaba **un solo guadagno**, tenuto costante su tutta la vocale. Così la sillaba forte
+scende, quella debole sale, ma la forma di ogni sillaba (attacco, coda, consonanti) resta la sua.
+Fra una sillaba e l'altra il guadagno torna verso 0 dB: le consonanti mantengono il loro livello e
+il rumore nelle pause non viene modulato.
+
+Pagina **SYLLABLE**:
+- **Target** — dove si incontrano le sillabe. *Weak* (0 %): le forti scendono al livello delle
+  deboli. *Typical* (50 %): entrambe vanno verso il livello tipico. *Strong* (100 %): le deboli
+  salgono al livello delle forti. È il controllo del "viceversa".
+- **Max Boost / Max Cut** — limiti del guadagno per sillaba. Max Boost 0 dB = solo tagli (nessun
+  rumore aggiunto); Max Cut 0 dB = solo boost. I boost si fermano comunque 20 dB sopra il rumore di
+  fondo.
+- **Tolerance** — differenze più piccole di questo valore restano: è il contrasto naturale fra
+  sillabe accentate e atone. 0 dB livella ogni differenza; 2–3 dB corregge solo le sillabe che
+  "escono".
+- **Speed** — velocità del passaggio al guadagno di ogni sillaba (più breve = più netto).
+- **Sensitivity** — quanto deve scendere il livello fra due sillabe per considerarle separate.
+  Valori bassi separano di più le sillabe legate; valori alti le raggruppano.
+- **Context** — quante sillabe recenti definiscono il livello tipico (breve = segue la frase,
+  lungo = un riferimento su più frasi).
+
+**Latenza zero o lookahead?** A latenza zero il plugin deve ascoltare l'inizio di una sillaba prima
+di decidere: i tagli partono circa 10 ms dentro la sillaba, i boost circa 25–30 ms più la
+transizione. Con **LOOKAHEAD 20–40 ms** la stessa decisione arriva prima che la sillaba esca dal
+plugin, e il guadagno è già al suo posto all'inizio della sillaba.
+
+Quando usarlo: parlato con parole "mangiate" o accenti troppo marcati, rap, voci non allenate,
+dialoghi da rendere intelligibili. Con moderazione nel canto (il livello sale naturalmente con
+l'altezza della nota: usa Tolerance 2–3 dB e Speed 20 ms). Inutile su cori e bus a più voci.
+
+## 7. Voce lontana allo stesso livello della voce vicina (Distance)
+Quando il parlante si allontana dal microfono il livello cala (circa −6 dB per raddoppio della
+distanza, meno in una stanza riverberante), un microfono direzionale perde i bassi dell'effetto di
+prossimità e la stanza si sente di più. Quando invece il parlante **sceglie** di parlare più piano,
+il livello cala ma cambia anche il timbro: la voce diventa più scura. Il motore usa questa
+differenza: un calo con timbro invariato è trattato come distanza e recuperato, un calo con il
+timbro più scuro dello sforzo ridotto è trattato come intenzione e lasciato quasi intatto.
+
+Pagina **DISTANCE**:
+- **Max Gain** — guadagno massimo che il motore può aggiungere (in ogni caso la voce resta almeno
+  20 dB sopra il rumore di fondo).
+- **Response** — velocità con cui segue un cambio di distanza (il guadagno sale con questo tempo e
+  scende quattro volte più in fretta, così chi torna vicino non resta troppo alto).
+- **Effort Guard** — protezione della dinamica espressiva. 100 % = un calo che "suona" come sforzo
+  ridotto non viene compensato; 0 % = ogni calo viene compensato (livellatore verso l'alto).
+- **Proximity** — riporta i bassi che un microfono direzionale perde allontanandosi, in proporzione
+  al guadagno di distanza. Con microfoni omnidirezionali (lavalier, boundary) lascialo a 0 %.
+- **LEARN CLOSE** — premilo mentre il parlante è nella posizione normale, vicina: livello e timbro
+  di quel momento diventano il riferimento da ripristinare (salvato con la sessione). Senza Learn
+  il riferimento viene seguito automaticamente.
+- **AUTO REFERENCE** — dimentica il riferimento appreso e torna a quello automatico.
+
+Nelle pause il guadagno resta fermo (niente "respiro" del rumore di fondo). Il motore non toglie
+il riverbero della stanza: una voce lontana torna al livello giusto ma resta più "ambientata".
+
+## 8. AUTO
 Con **AUTO** attivo il plugin analizza solo la voce attiva (livelli, dinamica, variazione fra
 frasi, sibilanti, pop, rumore di fondo) e, raggiunta una confidenza sufficiente (≈10 s di voce),
 regola soglia, ratio, de-ess, protezione pop, lift e SC HPF con isteresi. **Se muovi tu un
 controllo, AUTO non lo tocca più**; **APPLY RECOMMENDED** applica subito tutti i valori consigliati e
 annulla queste esclusioni. Lo stato è visibile nella barra dei motori ("AUTO listening …",
 "AUTO active"). AUTO non stima genere, identità, emozioni o parole: solo grandezze acustiche.
+AUTO non tocca i controlli Syllable e Distance.
 
-## 7. Preset
+## 9. Preset
 - Barra in alto: **<** / **>** per scorrere, clic sul nome per il menu per categorie (con
   ★ Preferiti), **★** per aggiungere ai preferiti, **SAVE** per salvare, **…** per rinominare,
   duplicare, eliminare (nel cestino) e aprire la cartella.
-- **123 preset di fabbrica** in 8 categorie (Spoken Voice, Singing, Microphone and Recording,
-  Dynamic Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility). Ogni preset
-  dichiara sorgente prevista, risultato atteso e limiti (menu **…** → *About this preset*).
+- **139 preset di fabbrica** in 9 categorie (Spoken Voice, Singing, Microphone and Recording,
+  Dynamic Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility e la nuova
+  **Syllable and Distance**). Nella 0.2 ogni preset esistente ha ricevuto una scelta esplicita per i
+  motori nuovi (attivi dove servono, spenti su cori, preset di carattere, headset a distanza fissa,
+  telefono); la descrizione lo indica. Ogni preset dichiara sorgente prevista, risultato atteso e
+  limiti (menu **…** → *About this preset*).
 - I preset presuppongono una voce registrata con picchi intorno a −10…−6 dBFS: adatta Threshold o
   Input al tuo livello. Un asterisco accanto al nome indica modifiche non salvate.
+- I preset non salvano e non cambiano il **LOOKAHEAD** né il riferimento appreso di Distance.
 - Preset utente: `Documenti\ZYGOTE COMP\Presets\User` (file JSON leggibili e versionati).
 
-## 8. Leggere l'interfaccia
+## 10. Leggere l'interfaccia
 - **IN / OUT** — livelli di picco con mantenimento. **GR** — riduzione totale.
-- **Vista dinamica** — in alto livello d'ingresso (grigio) e d'uscita (bianco); in basso i
-  contributi separati alla riduzione: leveler (azzurro), picchi (ambra), sibilanti (viola), pop
-  (rosso) e lift (verde).
-- **Barra dei motori** — VOICE (voce attiva), ARTICULATION, SIBILANCE, PLOSIVE si accendono quando
-  il rispettivo rivelatore interviene; a destra livello di frase, rumore di fondo, stato AUTO.
+- **Vista dinamica** — in alto livello d'ingresso (grigio) e d'uscita (bianco); al centro la corsia
+  **sillabe/distanza** (zero al centro, ±12 dB): barre rosa verso l'alto = boost di sillaba, verso
+  il basso = taglio di sillaba, linea azzurra = guadagno di distanza; in basso i contributi separati
+  alla riduzione: leveler (azzurro), picchi (ambra), sibilanti (viola), pop (rosso) e lift (verde).
+- **Barra dei motori** — VOICE (voce attiva), ARTICULATION, SIBILANCE, PLOSIVE, SYLLABLE (si accende
+  sui nuclei sillabici) e DISTANCE (luminosità proporzionale al guadagno di distanza); a destra
+  livello di frase, rumore di fondo, guadagno di distanza, latenza e stato AUTO.
+- Pagine **SYLLABLE** e **DISTANCE**: lettura in tempo reale del guadagno di sillaba, del deficit
+  di distanza e dell'evidenza di "sforzo" (quanto il calo attuale somiglia a uno sforzo ridotto).
 
-## 9. Dati tecnici
-- Latenza: **0 campioni**. Ingressi: mono→mono, stereo→stereo (guadagno collegato: immagine
-  stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
-- CPU misurata (impostazioni più pesanti, stereo, un core del sistema di sviluppo): ~1,2 % a
-  44,1/48 kHz, ~2,6–3 % a 96 kHz, ~5–6 % a 192 kHz.
-- Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test).
+## 11. Dati tecnici
+- Latenza: **0 campioni** (lookahead Off); con il lookahead `round(ms × fs / 1000)` campioni (es.
+  960 a 48 kHz con 20 ms), dichiarati al DAW. Ingressi: mono→mono, stereo→stereo (guadagno
+  collegato: immagine stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
+- CPU misurata (impostazioni più pesanti, stereo, un core del sistema di sviluppo): vedi
+  `Analysis/Reports/PERF_M8_baseline.md` (aggiornato per la 0.2).
+- Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
+  anche con tutti i motori 0.2 e il lookahead attivi).
 
-## 10. Limiti noti
+## 12. Limiti noti
 - Senza lookahead, i primi istanti di un transitorio più rapido dell'attacco possono superare il
-  Peak Ceiling.
+  Peak Ceiling, e il guadagno di una sillaba debole arriva dopo l'inizio della sillaba.
 - I pop con energia quasi tutta sopra 60 Hz vengono riconosciuti meno di frequente.
-- Le soglie dei rivelatori sono state tarate e misurate su un corpus vocale sintetico etichettato:
-  la taratura su registrazioni reali è in corso (vedi `Analysis/Reports/M3_REPORT.md`).
-- In pause e respiri ZYGOTE COMP alza il rumore meno di un compressore veloce, ma più di un
-  livellatore molto lento: è un compromesso a favore della costanza del livello e delle code di frase.
+- Syllable segue i nuclei vocalici, non le parole: sillabe molto veloci e legate vengono
+  raggruppate; sussurri e fricative non sono sillabe per il motore (non vengono alzati).
+- Distance non toglie il riverbero; nelle stanze rumorose il margine di 20 dB sul rumore limita il
+  recupero delle voci molto lontane; nel canto un cambio di registro può essere letto come sforzo
+  (alza Effort Guard e usa LEARN CLOSE); in banda telefonica l'indizio di sforzo non funziona.
+- Le soglie dei rivelatori sono state tarate e misurate su materiale vocale sintetico etichettato
+  (voce sintetica, stanza modellata al primo ordine): la taratura su registrazioni reali è ancora
+  da fare (vedi `Analysis/Reports/M3_REPORT.md` e `M10_REPORT.md`).

@@ -6,6 +6,11 @@ the suggested values of the preset's mode (mirror of dsp::modeDefaults in AvdaPa
 and then the parameter defaults. The C++ regression test validates every generated file and
 renders it on standard material (docs/MEASUREMENT_PROTOCOL.md section 6).
 
+v0.2: every existing preset received an explicit decision for the syllable (H) and distance (I)
+engines (table V02 below: on where the source benefits, off where they would work against the
+intent, e.g. multi-voice buses, character presets, fixed-distance headsets); a new category,
+"Syllable and Distance", showcases the two engines. Presets never set the lookahead.
+
 Run:  .venv\\Scripts\\python.exe Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -19,14 +24,22 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "Presets" / "Factory"
 
 COMMON = {"threshold": -24.0, "sibilanceFreq": 6000.0, "plosiveFreq": 150.0, "sidechainHpf": 80.0,
-          "autoGain": False, "inputGain": 0.0, "outputGain": 0.0, "mix": 1.0, "character": "Off", "drive": 0.0}
+          "autoGain": False, "inputGain": 0.0, "outputGain": 0.0, "mix": 1.0, "character": "Off", "drive": 0.0,
+          # v0.2 engine defaults (mirror of dsp::AvdaParameters)
+          "syllable": 0.0, "syllableTarget": 0.5, "syllableMaxBoost": 6.0, "syllableMaxCut": 6.0, "syllableSpeed": 10.0,
+          "syllableSensitivity": 4.0, "syllableContext": 9, "syllableTolerance": 1.0,
+          "distance": 0.0, "distanceMaxGain": 12.0, "distanceResponse": 1.0, "distanceGuard": 0.75, "proximityRestore": 0.0}
 MODES = {  # mirror of dsp::modeDefaults
     "Natural":     dict(amount=0.8, ratio=2.0, knee=10.0, attack=12.0, release=180.0, peakCeiling=18.0, articulation=0.8, sibilance=0.8, deEss=0.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.7, lift=0.0),
     "Studio":      dict(amount=1.0, ratio=3.0, knee=8.0, attack=8.0, release=120.0, peakCeiling=14.0, articulation=0.6, sibilance=0.7, deEss=2.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.6, lift=0.0),
-    "Intimate":    dict(amount=1.0, ratio=3.0, knee=10.0, attack=10.0, release=160.0, peakCeiling=12.0, articulation=0.6, sibilance=0.8, deEss=3.0, plosive=1.0, plosiveCut=9.0, phraseMemory=0.8, lift=4.0),
-    "Broadcast":   dict(amount=1.0, ratio=4.0, knee=6.0, attack=5.0, release=100.0, peakCeiling=8.0, articulation=0.4, sibilance=0.8, deEss=4.0, plosive=0.9, plosiveCut=9.0, phraseMemory=0.6, lift=6.0),
-    "Singing":     dict(amount=1.0, ratio=2.5, knee=10.0, attack=15.0, release=200.0, peakCeiling=16.0, articulation=0.7, sibilance=0.7, deEss=2.0, plosive=0.6, plosiveCut=6.0, phraseMemory=0.8, lift=0.0),
-    "Power Vocal": dict(amount=1.0, ratio=5.0, knee=6.0, attack=4.0, release=80.0, peakCeiling=10.0, articulation=0.5, sibilance=0.7, deEss=3.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.4, lift=0.0),
+    "Intimate":    dict(amount=1.0, ratio=3.0, knee=10.0, attack=10.0, release=160.0, peakCeiling=12.0, articulation=0.6, sibilance=0.8, deEss=3.0, plosive=1.0, plosiveCut=9.0, phraseMemory=0.8, lift=4.0,
+                        syllable=0.2, syllableMaxCut=4.0),
+    "Broadcast":   dict(amount=1.0, ratio=4.0, knee=6.0, attack=5.0, release=100.0, peakCeiling=8.0, articulation=0.4, sibilance=0.8, deEss=4.0, plosive=0.9, plosiveCut=9.0, phraseMemory=0.6, lift=6.0,
+                        syllable=0.3, distance=0.4, proximityRestore=0.3),
+    "Singing":     dict(amount=1.0, ratio=2.5, knee=10.0, attack=15.0, release=200.0, peakCeiling=16.0, articulation=0.7, sibilance=0.7, deEss=2.0, plosive=0.6, plosiveCut=6.0, phraseMemory=0.8, lift=0.0,
+                        syllable=0.15, syllableSpeed=20.0, syllableSensitivity=5.0),
+    "Power Vocal": dict(amount=1.0, ratio=5.0, knee=6.0, attack=4.0, release=80.0, peakCeiling=10.0, articulation=0.5, sibilance=0.7, deEss=3.0, plosive=0.7, plosiveCut=6.0, phraseMemory=0.4, lift=0.0,
+                        syllable=0.25, syllableMaxCut=8.0),
     "Transparent": dict(amount=1.0, ratio=3.0, knee=6.0, attack=8.0, release=120.0, peakCeiling=14.0, articulation=0.0, sibilance=0.0, deEss=0.0, plosive=0.0, plosiveCut=0.0, phraseMemory=0.0, lift=0.0),
 }
 
@@ -410,6 +423,156 @@ add("Breath and Pause Friendly", UTIL, "Natural", dict(threshold=-28.0, phraseMe
     "Leveling that keeps pauses and breaths exactly as recorded.", "Material where natural pauses matter.",
     "No noise or breath swell between phrases.", "Slightly less level consistency (slower recovery).")
 
+# ---------------------------------------------------------------- Syllable and Distance (v0.2) ---
+SD = "Syllable and Distance"
+add("Even Syllables", SD, "Studio", dict(threshold=-28.0, syllable=0.7, syllableTolerance=1.0, outputGain=2.0),
+    "Brings strong and weak syllables towards one level, one gain per syllable. Best with LOOKAHEAD 20-40 ms.",
+    "Speech or rap whose syllables jump in level.", "Every syllable audible at a similar level, consonants and syllable shapes intact.",
+    "Natural stress contrast shrinks; raise Tolerance to keep more of it. Groups of fused syllables count as one.")
+add("Strong Syllables Down", SD, "Studio", dict(threshold=-28.0, syllable=0.8, syllableTarget=0.0, syllableMaxBoost=0.0, syllableMaxCut=8.0, outputGain=2.0),
+    "Only cuts: loud syllables are brought down to the level of the weaker ones.", "Voices with stabbing, over-stressed syllables.",
+    "Calmer delivery with no syllable lifted (no noise added).", "Overall level drops; use Output or Auto Gain to compensate.")
+add("Weak Syllables Up", SD, "Studio", dict(threshold=-28.0, syllable=0.8, syllableTarget=1.0, syllableMaxCut=0.0, syllableMaxBoost=8.0),
+    "Only boosts: weak syllables are lifted to the level of the strong ones. Best with LOOKAHEAD 20-40 ms.", "Swallowed syllables and soft unstressed vowels.",
+    "Soft syllables come forward; strong ones are untouched.", "Boosts stop 20 dB above the noise floor, so noisy recordings get less help.")
+add("Stress-Preserving Leveler", SD, "Natural", dict(threshold=-28.0, syllable=0.6, syllableTolerance=3.0, outputGain=2.0),
+    "Corrects only syllables that stick out by more than 3 dB; normal stress patterns pass.", "Expressive speech, narration, poetry.",
+    "Outliers tamed, prosody kept.", "Small unevenness below the tolerance is left by design.")
+add("Rap Syllable Tightener", SD, "Power Vocal", dict(threshold=-26.0, syllable=0.6, syllableSpeed=5.0, syllableSensitivity=3.0, syllableContext=7, syllableMaxCut=8.0),
+    "Fast syllable-rate evening for dense rap verses. Best with LOOKAHEAD 20 ms.", "Rap and fast spoken flows.",
+    "Every word in the bar lands at a similar level.", "Very fast fused syllables are grouped; the engine follows nuclei, not words.")
+add("Sung Phrase Evenness", SD, "Singing", dict(threshold=-26.0, syllable=0.4, syllableSpeed=20.0, syllableSensitivity=5.0, syllableTolerance=2.0, syllableContext=13),
+    "Gentle note-to-note evening that respects the natural rise of level with pitch.", "Lead vocals with uneven notes.",
+    "Smoother lines without flattening crescendos.", "Sustained vibrato is one syllable; large deliberate swells are only partly kept (raise Tolerance).")
+add("Dialogue Syllable Clarity", SD, "Broadcast", dict(threshold=-28.0, syllable=0.5, syllableTarget=0.6, syllableTolerance=1.5, outputGain=2.0),
+    "Lifts weak syllables slightly more than it cuts strong ones, for intelligible dialogue.", "Dialogue under music or effects.",
+    "Word endings and unstressed syllables stay audible.", "Not a substitute for dialogue EQ or noise reduction.")
+add("Mumbled Endings Lift", SD, "Studio", dict(threshold=-28.0, syllable=0.6, syllableTarget=0.7, syllableMaxCut=3.0, syllableMaxBoost=9.0),
+    "Targets the quiet last syllables of phrases and mumbled words.", "Speakers whose phrase endings fade.",
+    "Phrase endings at the level of the phrase.", "Breaths are never lifted (they are not syllables); noisy rooms limit the boost.")
+add("Distance Rescue", SD, "Natural", dict(threshold=-28.0, distance=0.9, distanceMaxGain=15.0, proximityRestore=0.4, outputGain=2.0),
+    "Restores the level and low end of a voice that drifts away from a cardioid microphone.", "Talkers who lean back or turn away.",
+    "Far passages return to the close level; softer, deliberate passages stay softer.", "Cannot remove the room sound a distant microphone picks up; use LEARN CLOSE for a fixed reference.")
+add("Moving Presenter", SD, "Broadcast", dict(threshold=-28.0, distance=0.7, distanceResponse=0.7, distanceGuard=0.6, syllable=0.3),
+    "Fast distance compensation for presenters who move around the microphone.", "Live presenters, lectures, streams.",
+    "Steady level as the presenter moves.", "Very fast movements are smoothed over the response time.")
+add("Lean-Back Podcast Guest", SD, "Studio", dict(threshold=-28.0, distance=0.8, distanceResponse=1.5, proximityRestore=0.5, syllable=0.3, outputGain=2.0),
+    "Slow, unobtrusive correction for a guest who keeps leaning back from the microphone.", "Podcast guests on cardioid microphones.",
+    "Guest level and warmth stay consistent through the conversation.", "One voice per track gives the best results.")
+add("Off-Axis Singer", SD, "Singing", dict(threshold=-26.0, distance=0.6, distanceGuard=0.9, distanceResponse=1.2, proximityRestore=0.3),
+    "Compensates a singer moving off the microphone while keeping sung dynamics.", "Singers who move while performing.",
+    "Even level across positions; soft passages stay soft.", "Turning far off-axis changes the tone more than level; that colour is not corrected.")
+add("Omni Lavalier Movement", SD, "Broadcast", dict(threshold=-28.0, distance=0.7, proximityRestore=0.0, syllable=0.3),
+    "Distance compensation for omnidirectional lavaliers and boundary microphones (no proximity effect).", "Lavalier and boundary microphones.",
+    "Level follows head turns and clothing movement.", "Rubbing and clothing noise are not removed.")
+add("Conference Room Talker", SD, "Broadcast", dict(threshold=-30.0, distance=0.9, distanceMaxGain=18.0, distanceGuard=0.5, syllable=0.3),
+    "Strong distance compensation for talkers at varying distances from a table microphone.", "Meetings and webinars recorded in rooms.",
+    "Near and far talkers end up at similar levels.", "Far talkers carry more room sound; the noise margin limits gain in noisy rooms.")
+add("Full Evenness", SD, "Broadcast", dict(threshold=-28.0, syllable=0.6, distance=0.7, proximityRestore=0.3),
+    "Syllable leveling and distance compensation together, for maximum consistency.", "Untrained speakers, vox pops, field recordings.",
+    "Highly consistent, intelligible voice.", "Leaves little dynamic expression by design.")
+add("Expressive but Even", SD, "Natural", dict(threshold=-28.0, syllable=0.35, syllableTolerance=2.0, distance=0.5, distanceGuard=1.0),
+    "Corrects distance and stray syllables but protects deliberate dynamics as much as possible.", "Actors, storytellers, singers.",
+    "Consistency where it is accidental, dynamics where they are intended.", "Large accidental level changes are only partly corrected.")
+
+# ---------------------------------------------------------------- v0.2 decisions for v0.1 presets --
+# Explicit syllable (H) / distance (I) settings for every preset that existed in v0.1. Presets not
+# listed take their mode's suggested values (only Intimate, Broadcast, Singing and Power Vocal
+# suggest non-zero values).
+OFF = dict(syllable=0.0, distance=0.0, proximityRestore=0.0)
+V02 = {
+    # Spoken Voice
+    "Natural Conversation": dict(syllable=0.2, syllableTolerance=2.0),
+    "Intimate Podcast": dict(distance=0.3, proximityRestore=0.3),
+    "Professional Podcast": dict(syllable=0.3, distance=0.4, proximityRestore=0.3),
+    "Deep Narration": dict(syllableTolerance=1.5),
+    "Audiobook": dict(syllable=0.3, syllableTolerance=1.5, distance=0.2, distanceGuard=0.9),
+    "Radio Voice": dict(syllable=0.35, distance=0.3, proximityRestore=0.2),
+    "Documentary Narration": dict(syllable=0.25, syllableTolerance=2.0),
+    "Corporate Voiceover": dict(syllable=0.3),
+    "Streaming Voice": dict(syllable=0.3, distance=0.6, distanceResponse=0.8, proximityRestore=0.3),
+    "Telephone Voice": dict(syllable=0.3, distance=0.0, proximityRestore=0.0),  # no HF band: the effort cue is blind
+    "Soft Spoken": dict(syllable=0.3, syllableTarget=0.6),
+    "Loud Speaker": dict(syllable=0.3, syllableTarget=0.4, syllableMaxBoost=3.0),
+    "Interview Guest": dict(syllable=0.3, distance=0.5, proximityRestore=0.3),
+    "Lecture and Presentation": dict(syllable=0.3, distance=0.6, proximityRestore=0.3),
+    "News Reading": dict(syllable=0.3, distance=0.2),
+    "Commercial Voiceover": dict(syllable=0.35),
+    "Character Voice": dict(OFF),
+    "Meditation Gentle": dict(syllable=0.15, syllableTolerance=2.0),
+    "Sports Commentary": dict(syllable=0.25, distance=0.3),
+    "Voice Memo Rescue": dict(syllable=0.4, distance=0.6, proximityRestore=0.0),
+    "Fast Talker": dict(syllable=0.35, syllableSpeed=6.0, syllableSensitivity=3.0),
+    "Slow Deliberate Speaker": dict(syllable=0.3, syllableSpeed=15.0),
+    "Young Voice": dict(syllable=0.25),
+    "ASMR Close Whisper": dict(OFF),
+    "Spoken Word Poetry": dict(syllable=0.15, syllableTolerance=2.5),
+    # Singing
+    "Live Vocal Rough Mix": dict(distance=0.4, distanceGuard=0.9, proximityRestore=0.3),
+    "Modern Pop Vocal": dict(syllable=0.3, syllableMaxCut=6.0),
+    "Intimate Pop": dict(syllable=0.25),
+    "Acoustic Vocal": dict(distance=0.3, distanceGuard=0.9),
+    "Soft Ballad": dict(syllableTolerance=2.0),
+    "Powerful Chorus": dict(syllable=0.2),
+    "Indie Vocal": dict(syllable=0.15),
+    "R&B Vocal": dict(syllable=0.2),
+    "Soul Vocal": dict(syllableTolerance=2.0),
+    "Rap Vocal": dict(syllable=0.45, syllableSpeed=6.0, syllableSensitivity=3.5),
+    "Melodic Rap": dict(syllable=0.35, syllableSpeed=8.0),
+    "Backing Vocal": dict(syllable=0.35),
+    "Jazz Vocal": dict(OFF),
+    "Gospel Belting": dict(syllable=0.1, syllableTolerance=3.0),
+    "Choir Bus": dict(OFF),        # several voices: nuclei of one voice do not exist
+    "Harmony Stack": dict(OFF),
+    "Ad-libs": dict(syllable=0.3),
+    "Musical Theatre": dict(distance=0.3, distanceGuard=0.9),
+    "Classical Gentle": dict(OFF),
+    "Folk Vocal": dict(syllable=0.15),
+    "Whisper to Belt": dict(syllable=0.2, syllableTolerance=2.0),
+    "Lead Double": dict(syllable=0.3),
+    # Microphone and Recording
+    "Close Condenser": dict(syllable=0.2),
+    "Dynamic Microphone": dict(syllable=0.2, distance=0.4, proximityRestore=0.4),
+    "Ribbon Microphone": dict(distance=0.3, proximityRestore=0.5),
+    "Distant Microphone": dict(distance=0.5),
+    "Roomy Recording": dict(syllable=0.2, distance=0.3),
+    "Low-Level Recording": dict(syllable=0.2),
+    "Headset and Lavalier": dict(syllable=0.3, distance=0.0, proximityRestore=0.0),  # fixed distance
+    "Phone or Laptop Microphone": dict(syllable=0.3, distance=0.5, proximityRestore=0.0),
+    "Proximity Boom": dict(distance=0.3, proximityRestore=0.6),
+    "Shotgun Microphone": dict(distance=0.6, proximityRestore=0.2),
+    "Untreated Home Studio": dict(syllable=0.2, distance=0.3),
+    "Noisy Location": dict(syllable=0.2, distance=0.0, proximityRestore=0.0),     # noise margin
+    "USB Microphone": dict(syllable=0.2, distance=0.4, proximityRestore=0.3),
+    # Dynamic Problems
+    "Excessive Peaks": dict(syllable=0.3, syllableTarget=0.3, syllableMaxBoost=2.0, syllableMaxCut=8.0),
+    "Uneven Phrases": dict(syllable=0.3, distance=0.3),
+    "Weak Vocal Presence": dict(syllable=0.3, syllableTarget=0.7),
+    "Inconsistent Spoken Level": dict(syllable=0.5, distance=0.6, proximityRestore=0.3),
+    "Shouts and Whispers": dict(syllable=0.5, distance=0.3, distanceGuard=0.5),
+    "Fading Phrase Endings": dict(syllable=0.5, syllableTarget=0.6, syllableMaxCut=3.0, syllableMaxBoost=9.0),
+    "Pumping-Free Leveling": dict(syllable=0.3, syllableTolerance=1.5),
+    "Singer Moves Off-Mic": dict(distance=0.7, distanceGuard=0.9, proximityRestore=0.4),
+    # Creative Processing (character presets keep the engines off)
+    "Dense Vocal": dict(syllable=0.35),
+    "Smooth Vocal": dict(syllable=0.25),
+    "Forward Vocal": dict(syllable=0.25),
+    "Clean Modern": dict(syllable=0.25),
+    "Upfront Spoken": dict(syllable=0.35, distance=0.3),
+    "FET-Style Grab": dict(OFF), "Parallel Glue": dict(OFF), "Aggressive Parallel": dict(OFF), "Lo-Fi Squash": dict(OFF),
+    "Airy Vocal": dict(OFF),
+    # Broadcast and Loudness
+    "Podcast Loudness Ready": dict(distance=0.3),
+    "Conference and Webinar": dict(distance=0.6),
+    "Online Video Voice": dict(syllable=0.2, distance=0.3),
+    "Dubbing and Translation": dict(syllable=0.2),
+    "Announcer": dict(distance=0.2),
+    "Two-Host Matching": dict(distance=0.5, distanceGuard=0.5),
+    # Utility
+    "Gentle Rider": dict(syllable=0.2, distance=0.3),
+    "Safety Limiter": dict(OFF),
+}
+
 
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
@@ -418,16 +581,25 @@ def slug(text: str) -> str:
 def main() -> None:
     names = [p[0] for p in P]
     assert len(names) == len(set(names)), "duplicate preset names"
+    unknown = set(V02) - set(names)
+    assert not unknown, f"V02 names without a preset: {unknown}"
     if OUT.exists():
         shutil.rmtree(OUT)
     for name, category, mode, overrides, desc, source, result, limits in P:
         params = dict(COMMON)
         params.update(MODES[mode])
+        params.update(V02.get(name, {}))
         params.update(overrides)
         params["mode"] = mode
+        uses = [label for key, label in (("syllable", "syllable leveling"), ("distance", "distance compensation"))
+                if params[key] > 0.0]
+        new_engine = category == SD or name in V02 or any(params[k] > 0.0 for k in ("syllable", "distance"))
+        if uses and category != SD:
+            desc = desc + " Also uses " + " and ".join(uses) + " (v0.2)."
         doc = {"schema": "zygote-comp-preset", "schemaVersion": 1, "name": name, "category": category,
                "description": desc, "intendedSource": source, "intendedResult": result, "limitations": limits,
-               "author": "ZYGOTE COMP Factory", "version": "1.0.0", "parameters": dict(sorted(params.items()))}
+               "author": "ZYGOTE COMP Factory", "version": "1.1.0" if new_engine else "1.0.0",
+               "parameters": dict(sorted(params.items()))}
         folder = OUT / slug(category)
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{slug(category)}--{slug(name)}.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

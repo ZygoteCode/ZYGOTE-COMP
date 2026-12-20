@@ -97,12 +97,17 @@ def _vowel(rng, profile: VoiceProfile, vowel: str, dur: float, fs: float, f0: fl
 def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs: float = 48000.0,
                sibilance_offset_db: float = -10.0, pop_probability: float = 0.35,
                pop_level_db: tuple = (0.0, 8.0), pop_freq_hz: tuple = (25.0, 60.0),
-               pop_model: str = "pulse", noise_floor_db: float = -66.0) -> Corpus:
+               pop_model: str = "pulse", noise_floor_db: float = -66.0, stress_db: float = 0.0,
+               syllable_jitter_db: float = 0.0) -> Corpus:
     """style: 'speech' or 'singing'. sibilance_offset_db: /s/ RMS relative to vowel RMS.
     pop_level_db: range of the pop peak relative to the vowel RMS.
     pop_model: 'pulse' = air-pressure pulse t/tau * exp(1 - t/tau) (tau 4-12 ms) through the
     2nd-order 30 Hz high-pass of a typical microphone/preamp chain, giving a broadband
-    low-frequency thump; 'sine' = damped sinusoid in pop_freq_hz (synthetic worst case)."""
+    low-frequency thump; 'sine' = damped sinusoid in pop_freq_hz (synthetic worst case).
+    stress_db: alternating strong/weak syllables (+stress_db / -stress_db on successive units);
+    syllable_jitter_db: standard deviation of an extra random level per syllable. Both default
+    to 0, which leaves the corpus (and its random sequence) exactly as in v0.1. The per-unit
+    level offset is stored as the vowel segment's value."""
     rng = np.random.default_rng(seed)
     total = int(seconds * fs)
     out = np.zeros(total)
@@ -129,6 +134,12 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
             last = u == n_units - 1
             decl = -3.0 * u / max(n_units - 1, 1)        # declination over the phrase
             unit_db = phrase_db + decl + (-6.0 if last else 0.0)
+            syl_db = 0.0
+            if stress_db != 0.0:
+                syl_db += stress_db if u % 2 == 0 else -stress_db
+            if syllable_jitter_db > 0.0:
+                syl_db += float(rng.normal(0.0, syllable_jitter_db))
+            unit_db += syl_db
             amp = vrms * db_to_amp(unit_db)
             onset = rng.choice(["none", "sibilant", "stop", "stop"]) if style == "speech" else rng.choice(["none", "sibilant", "stop"])
             if onset == "sibilant":
@@ -170,7 +181,7 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
                 f0 = profile.f0 * 2 ** (rng.integers(-5, 7) / 12.0)
                 v = _vowel(rng, profile, vowel, dur, fs, f0, vibrato_hz=rng.uniform(5.5, 6.5),
                            vibrato_depth=0.015, am_depth=0.25, crescendo_db=rng.uniform(-4.0, 4.0))
-            place(v * amp, "vowel_end" if last else "vowel")
+            place(v * amp, "vowel_end" if last else "vowel", syl_db)
             if style == "speech" and rng.uniform() < 0.25:
                 pos += int(rng.uniform(0.02, 0.06) * fs)  # short intra-phrase gap
         phrases.append(Segment("phrase", phrase_start, pos, phrase_db))

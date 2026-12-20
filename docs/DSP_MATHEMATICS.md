@@ -338,13 +338,22 @@ l'energia sotto $f_{hpf}$ è compito della gestione plosive, non del controllo d
 ### 4.6 F — Phrase Memory Engine
 Stato multi-scala, tutto deterministico:
 
-1. **Pavimento di rumore** (minimo con risalita lenta):
-   $L_{fl}[n] = \min\big(L_{st}[n],\ L_{fl}[n-1] + r_{up}/f_s\big)$, $r_{up} = 3$ dB/s, limitato a
-   $[-110, -20]$ dBFS.
+1. **Pavimento di rumore** (minimum statistics, da v0.2): minimo del livello a breve termine
+   $L_{st}$ (30 ms) sugli ultimi 8 s, conservato come 32 minimi di sotto-finestre da 250 ms
+   (costo O(1) per campione):
+   $L_{fl}[n] = \min_{j=0..31} m_j$, con $m_j$ il minimo della $j$-esima sotto-finestra; una volta
+   stabilito il livello di frase $L_{fl} \le L_{ph} - 20$ dB; limitato a $[-110, -20]$ dBFS; nessun
+   aggiornamento nei primi 90 ms (l'inviluppo a 30 ms si sta ancora caricando). Segue un rumore che
+   cresce entro 8 s, dimentica un singolo buco profondo dopo 8 s e, nel parlato denso senza pause,
+   conserva il gap più profondo degli ultimi 8 s invece di risalire verso il parlato (Martin 2001,
+   principio della minimum statistics).
+   *v0.1* usava $L_{fl}[n] = \min(L_{st}[n], L_{fl}[n-1] + r_{up}/f_s)$ con $r_{up}$ = 20 dB/s nel
+   primo secondo e 2 dB/s dopo, partendo dall'inviluppo scarico (≈ −110 dB): per molti secondi il
+   pavimento stava molto sotto il rumore reale e ogni guardia SNR costruita su di esso era troppo
+   permissiva (trovato misurando la guardia di rumore della compensazione di distanza, v0.2).
 2. **Attività vocale con isteresi**: attiva se $L_{st} > L_{fl} + 12$ dB e $L_{st} > -70$ dBFS;
    torna inattiva quando $L_{st} < L_{fl} + 8$ dB per più di 200 ms (hangover di ITU-T P.56).
-   Il pavimento sale a 20 dB/s nel primo secondo (acquisizione) e poi a 2 dB/s, e una volta
-   stabilito il livello di frase non può avvicinarsi a meno di 20 dB da esso. [SCELTA, DA CALIBRARE]
+   [SCELTA, DA CALIBRARE]
 3. **Livello di frase** con integrazione *gated* (solo durante attività, altrimenti mantenuto):
    $e_{ph} \leftarrow e_{ph} + A[n](1-a_{ph})(\overline{(s^{lev})^2} - e_{ph})$, $\tau_{ph} = 2$ s,
    con avvio a media cumulativa ($\tau = \min(2, 0{,}05 + t_{attivo})$ s) così la stima è utile già
@@ -403,6 +412,8 @@ livello medio (utile per confronti A/B a pari loudness) senza annullare il livel
 ## 5. Uscita, mix e bypass
 $$w_c = \mathrm{mix}\cdot \mathrm{char}(y_c) + (1-\mathrm{mix})\,x_c,\qquad \mathrm{out}_c = g_{out}\,w_c .$$
 Il dry è preso dopo l'Input Gain; con latenza zero dry e wet sono allineati campione per campione.
+Con il lookahead (§13) dry, wet e bypass leggono tutti le copie ritardate degli stessi segnali,
+quindi restano allineati fra loro e con la latenza dichiarata all'host.
 Bypass dell'host: crossfade lineare di 20 ms tra $\mathrm{out}_c$ e $u_c$ (segnali correlati ⇒ il
 crossfade lineare non produce buchi di livello). `char` è lo stadio di colorazione opzionale (§7),
 identità quando disattivato.
@@ -487,6 +498,180 @@ de-ess 1 dB, plosive 0,1, taglio 1,5 dB, lift 1 dB, HPF 10 Hz); un parametro spo
 non viene più toccato (override) fino a "Apply Recommended", che applica tutto e azzera gli
 override. Le transizioni passano per il normale smoothing dei parametri. Nessuna stima di genere,
 identità, emozione o contenuto linguistico.
+
+---
+
+## 10. Estensione v0.2: composizione dei nuovi motori
+Due nuovi motori agiscono come guadagni in dB **prima** del leveler, e un lookahead opzionale
+ritarda il percorso audio rispetto all'analisi:
+$$G_{pre} = g_{syl} + g_{dist}\qquad(\text{H, §11 e I, §12, prima di Amount})$$
+$$e'_{lev} = e_{lev}\,10^{G_{pre}/10},\qquad L'_{pk} = L_{pk} + G_{pre} - \mathrm{GR}_{lev},\qquad L'_{sf} = L_{sf} + G_{pre} - \mathrm{GR}_{lev}$$
+cioè leveler, motore di picco e limitatore di sicurezza vedono il segnale come H e I lo hanno già
+corretto (composizione in serie, come per il picco dopo il leveler in §4.7). Il lift riempie solo
+il deficit rimasto dopo la compensazione di distanza e condivide con essa la guardia SNR:
+$$U^* = \mathrm{clamp}\big(\alpha_U (T - (L_{ph} + g_{dist})),\ 0,\ \min(U_{max},\ L_{ph} - L_{fl} - 25 - g_{dist})\big).$$
+Guadagno broadband finale (Amount $a$ scala anche H e I):
+$$G_{bb} = a\,\big(G_{pre} + U - \mathcal{H}_D(\mathrm{GR}_{bb})\big) + M$$
+con $\mathcal{H}_D$ la sagomatura di lookahead (§13; identità per $D = 0$). Con $s = 0$, Distance
+$= 0$ e lookahead spento il percorso è **identico bit per bit** a v0.1: verificato rieseguendo
+tutta la suite di test di v0.1 senza modifiche.
+
+## 11. H — Syllable-Synchronous Gain (livellamento sillabico)
+Obiettivo: portare sillabe forti e deboli verso un livello comune **senza appiattire la forma
+interna di ogni sillaba**. Un compressore fa una cosa diversa: lavora sull'inviluppo istantaneo,
+quindi deforma ogni sillaba (attack e release dentro il nucleo), non può alzare una sillaba debole
+senza alzare tutto, e il suo release fa dipendere il guadagno di una sillaba da quella precedente.
+H assegna **un guadagno per sillaba**, costante sul nucleo vocalico.
+
+### 11.1 Segnali
+$$V = 10\log_{10}\mathrm{OnePole}_{15\,ms}(p_{body}),\quad H = 10\log_{10}\mathrm{OnePole}_{15\,ms}(p_{hi}),\quad \Lambda = 10\log_{10}\mathrm{OnePole}_{10\,ms}(p_K)$$
+$V$: banda del corpo (≈250–1450 Hz, regione di F1), livello "vocalico"; 15 ms smussano il ripple
+di F0 e conservano la modulazione sillabica a 2–8 Hz (Villing et al. 2006: inviluppi lisciati a
+10–20 Hz). $p_K$: potenza pesata K (approssimazione BS.1770 di §7), proxy di loudness.
+Sonorità: $\nu = S(V - H;\,-3, 3)\cdot S(V - L_{vlf};\,-10, -4)$ — il corpo domina la banda alta
+(non fricativa, non sussurro) e non è sovrastato dalla banda sotto 60 Hz (non un pop; il secondo
+test è largo perché le voci basse con fondamentale forte restino sonore).
+
+### 11.2 Nuclei (macchina a stati, isteresi $\Delta$ = Sensitivity, default 4 dB)
+Gate $\Gamma$ = voce attiva ∧ non respiro ($\lambda < 0{,}5$) ∧ non pop ($c_P < 0{,}5$) ∧ $\nu > 0{,}5$
+∧ $V - L_{fl} > 12$ dB.
+- **Idle → Nucleo** quando $\Gamma$ e $V > V_{min} + \Delta$ ($V_{min}$: minimo dalla fine del
+  nucleo precedente).
+- **Confine dentro un tratto sonoro**: dopo almeno 40 ms, se $V_{peak} - V_{valley} \ge \Delta$ e
+  $V - V_{valley} \ge \Delta$ (discesa e risalita di $\Delta$) la sillaba si chiude e ne inizia
+  un'altra.
+- **Fine**: $V < V_{peak} - (\Delta + 3)$ oppure perdita di $\Gamma$; i nuclei sotto 40 ms non
+  vengono contati.
+Le soglie a 2–4 dB per i minimi fra picchi sono quelle dei rivelatori di nuclei della letteratura
+(note di ricerca, §1); i rivelatori pubblicati sono però offline: questo è causale.
+
+### 11.3 Livello della sillaba
+$$L_k = \max_{n\,\in\,\text{nucleo},\ V[n]\,\ge\,V_{peak}-3}\ \Lambda[n]$$
+Il massimo della loudness a breve termine predice la loudness del parlato (modello Moore–Glasberg).
+Lo smoothing asimmetrico di quel modello (≈22 ms attack, 50 ms release) è stato provato e
+scartato: un inseguitore di picco converge al regime alla velocità del suo release, quindi la
+stima di una vocale stabile cresceva per ~150 ms e il guadagno scivolava dentro il nucleo
+(misurato: 0,6–0,9 dB). L'inviluppo simmetrico a 10 ms è stabile entro 0,1 dB dopo ~50 ms.
+**Maturità**: una prima stima a 10 ms dall'inizio del nucleo può solo **tagliare** (una stima
+precoce è per costruzione bassa, quindi un boost calcolato da essa farebbe overshoot sull'attacco
+di una sillaba debole); i boost aspettano la stima matura (25 ms, oppure $\Lambda$ scende di 0,5 dB
+dal massimo); la stima si raffina a ogni crescita di 0,25 dB.
+
+### 11.4 Riferimento robusto
+$$\mu_k = \mu_{k-1} + \alpha\,\mathrm{clip}(L_k - \mu_{k-1},\ \pm 2{,}5\sigma),\qquad \mathrm{MAD}_k = \mathrm{MAD}_{k-1} + \alpha\big(\min(|L_k-\mu_{k-1}|, 2{,}5\sigma) - \mathrm{MAD}_{k-1}\big)$$
+$$\sigma = 1{,}25\,\mathrm{MAD},\qquad \alpha = \frac{2}{N+1}\ (N = \text{Context, default 9}),\qquad T_k = \mu + (2q-1)\,\sigma$$
+$q$ = Target: 0,5 il livello tipico; 0 le sillabe deboli ($\mu - \sigma$, ≈16° percentile di una
+dispersione normale); 1 le forti ($\mu + \sigma$, ≈84°). Le prime 3 sillabe passano intatte.
+**Perché non la mediana su finestra** (prima versione): con accento alternato forte/debole la
+mediana delle ultime $N$ sillabe vale il livello della classe in maggioranza, che si inverte a ogni
+sillaba quando la finestra scorre: le sillabe si **scambiavano** di livello invece di incontrarsi.
+La stima ricorsiva si muove al massimo di $\alpha\cdot2{,}5\sigma$ per sillaba (una sillaba urlata
+non la trascina) e non ha questo salto (test "alternating stress converges").
+
+### 11.5 Guadagno
+$$d = T_k - L_k,\qquad e = \max(0,\ |d| - \mathrm{tol}),\qquad g^*_k = \mathrm{clamp}\big(s\,\mathrm{sgn}(d)\,e,\ -C,\ \min(B,\ L_k - L_{fl} - 20)\big)$$
+$s$ = Syllable (amount), tol = Tolerance (deviazioni più piccole restano come contrasto di accento
+naturale), $B$/$C$ = Max Boost/Max Cut, margine SNR 20 dB sui boost. Con $s \le 1$ una sillaba non
+supera mai il riferimento (come la macro di livellamento di Melodyne, che avvicina ogni nota alla
+media senza attraversarla).
+Traiettoria: dentro il nucleo, dopo la prima stima, $g \leftarrow g^* + a_t(g - g^*)$ con
+$\tau_t$ = Speed (default 10 ms); fuori dai nuclei (consonanti, gap, pause)
+$g \leftarrow a_v\,g$ con $\tau_v = 3\tau_t$.
+**Perché tornare a 0 fra i nuclei invece di mantenere il guadagno**: con il mantenimento la
+consonante iniziale di una sillaba eredita il guadagno della precedente, quindi il suo CVR cambia di
+$g_{k-1} - g_k$; con il rilascio verso 0 cambia di $g_k$. Per guadagni poco correlati
+$E[(g_{k-1}-g_k)^2] = 2\sigma_g^2 > E[g_k^2] = \sigma_g^2$, e con un riferimento locale i guadagni
+tendono a essere anticorrelati (accento alternato): il rilascio dimezza almeno la varianza del CVR.
+Le pause tornano così a 0 dB: il rumore di fondo non viene modulato dal parlato (la comodulazione
+fra voce e fondo è il costo principale del controllo veloce del guadagno: Stone & Moore 2003, 2007).
+**Proprietà**: $|g| \le \max(B, C)$; un valore per sillaba; deterministico; nessuna allocazione.
+**Latenza zero**: i tagli partono ~10 ms dopo l'inizio del nucleo, i boost ~25 ms più la
+transizione, quindi a latenza zero l'attacco di una sillaba debole resta in parte al livello
+originale. Con 20–40 ms di lookahead la stessa traiettoria precede la sillaba all'uscita (§13).
+
+## 12. I — Distance Compensation (voce lontana al livello di quella vicina)
+
+### 12.1 Fisica di riferimento
+Campo diretto $\propto 1/r$; campo riverberante circa costante; uguali alla distanza critica $r_c$
+(Etter 2013): $p(r)/p(r_0) = \sqrt{(1/r_c^2 + 1/r^2)/(1/r_c^2 + 1/r_0^2)}$,
+$\mathrm{DRR}(r) = 20\log_{10}(r_c/r)$ — oltre $r_c$ il livello smette di calare. Effetto di
+prossimità di un cardioide sul diretto: $|H| = \sqrt{1 + (f_c/f)^2}$, $f_c = c/(4\pi r)$:
++14,9 dB a 100 Hz a 5 cm, +9,3 dB a 10 cm, +2,6 dB a 30 cm, +0,5 dB a 80 cm (calcolato; coincide con
+le note di ricerca). Lo sforzo vocale cambia anche lo spettro: l'alpha ratio sale di 0,4–0,7 dB per
+dB di livello (Sundberg & Nordenberg 2006); le ampiezze delle formanti A1/A2/A3 di 11/12,4/13 dB
+per 10 dB (Liénard & Di Benedetto 1999).
+
+### 12.2 Indizi (solo su voce attiva e chiaramente sonora: $S(V - H;\,3, 9) > 0{,}5$, non pop)
+- **Livello** $L$: potenza pesata K, attack 150 ms / release 600 ms; $L_f$: la stessa a 150 ms
+  simmetrici.
+- **Inclinazione** $T$: media **in dB** (300 ms) di $H - V$. Mediare il rapporto in dB, invece di
+  fare il rapporto di due potenze mediate, conta: con le medie di potenza il contenuto vecchio (più
+  forte) domina entrambe le bande finché non decade, e un cambio di inclinazione compariva ~2 s dopo
+  il cambio di livello a cui appartiene (misurato), abbastanza perché il guadagno salisse su un
+  cambio che era in realtà di sforzo.
+- **Profondità** $M$: escursione picco–valle di $V$ (inseguitori a 250 ms, media 1 s). Indizio solo
+  secondario: la profondità di modulazione segue il DRR solo in campo lontano e gli stimatori
+  ciechi deterministici di DRR sono inaffidabili (ACE challenge, Eaton et al. 2016: ρ ≈ 0), quindi
+  $M$ può solo ridurre l'evidenza di sforzo, mai creare guadagno.
+
+### 12.3 Modello sforzo contro distanza
+$$D = \max(0, L_{ref} - L),\quad D_T = T_{ref} - T,\quad D_M = M_{ref} - M$$
+$$\varepsilon^* = S\!\left(\frac{D_T}{k_e \max(D, 2)};\ 0{,}4,\ 1{,}0\right)\big(1 - S(D_M;\,2, 6)\big),\qquad k_e = 0{,}4$$
+$\varepsilon$ = $\varepsilon^*$ lisciato a 0,5 s. Un calo di livello accompagnato dall'inclinazione
+che lo sforzo prevede ($D_T \approx k_e D$) è sforzo; un calo a inclinazione invariata (o più
+brillante, come un cardioide che perde la prossimità) è distanza. $k_e$ = 0,4 è il limite basso
+dell'intervallo dell'alpha ratio; è un'ipotesi di progetto da validare perché le bande usate qui non
+sono quelle dell'alpha ratio.
+
+### 12.4 Riferimenti
+$L_{ref}, T_{ref}, M_{ref}$ sono valori **tipici abbinati**, aggiornati insieme da una media
+simmetrica ($\tau$ = 4 s) con peso
+$$u = 1 - S(D;\,3, 6)\,(1 - \mathrm{guard}\cdot\varepsilon):$$
+vicino o sopra il riferimento seguono la voce; con un deficit di 6 dB o più lo seguono solo nella
+misura in cui il deficit è spiegato dallo sforzo (e la guardia lo chiede), così un calo di distanza
+non diventa mai la nuova normalità, mentre un passaggio deliberatamente più piano viene accettato
+in pochi secondi. Avvio: $\tau$ cresce da 0,3 a 4 s nei primi secondi di voce. *Learn* fissa i
+riferimenti ai valori correnti; sono salvati con la sessione.
+*Prima versione scartata*: riferimenti che salivano solo, nei momenti più forti. Poiché il parlato
+più forte è anche più brillante, l'inclinazione di riferimento diventava quella delle sillabe più
+sforzate e il parlato normale sembrava "sforzo ridotto" in continuazione, sopprimendo la
+compensazione (misurato sul segnale dimostrativo).
+
+### 12.5 Guadagno e tono
+$$w = 1 - \mathrm{guard}\cdot\varepsilon,\qquad G^* = \mathrm{clamp}\big(\mathrm{amount}\cdot w\cdot D\cdot S(D;\,1, 4),\ 0,\ \min(G_{max},\ \min(L, L_f) - L_{fl} - 20)\big)$$
+$G$ segue $G^*$ solo durante la voce: sale con il tempo Response, scende quattro volte più in
+fretta (chi torna vicino non resta sovra-amplificato); nelle pause **resta fermo**, così il fondo
+non viene modulato dall'attività vocale. Il margine di rumore usa $\min(L, L_f)$ perché si stringa
+appena la voce cala, non dopo i 600 ms di release di $L$.
+Tono: shelf basso TPT (Simper) a 200 Hz, $Q = 0{,}5$, guadagno $\kappa\,a\,G$ dB ($\kappa$ =
+Proximity Restore): $A = 10^{dB/40}$, $g = \tan(\pi f/f_s)/\sqrt A$, $y = x + k(A-1)\,bp + (A^2-1)\,lp$;
+a 0 dB i coefficienti sono nulli e l'uscita è identica all'ingresso. Proporzionale al guadagno di
+distanza perché, nel modello del primo ordine, la perdita di bassi per dB di livello perso va da
+≈0,9 (5→10 cm) a ≈0,3 (40→80 cm): il valore giusto dipende dalle distanze in gioco, quindi è un
+controllo.
+
+### 12.6 Limiti dichiarati
+Nessuna de-riverberazione (togliere in tempo reale e in modo deterministico la stanza da una voce
+lontana non è realistico; gli strumenti di dialogue matching lavorano offline); il margine SNR
+limita la correzione delle voci molto lontane in stanze rumorose; con microfoni omni Proximity
+Restore va a 0; nel canto l'inclinazione cambia anche con il registro, quindi la guardia può
+scambiare per sforzo un cambio di registro: alzare la guardia e usare *Learn*; in banda stretta
+(telefono) manca la banda alta e l'indizio di sforzo è cieco.
+
+## 13. Lookahead opzionale
+$D = \mathrm{round}(t_{LA} f_s)$, $t_{LA} \in \{0, 5, 10, 20, 30, 40\}$ ms, dichiarato all'host
+come latenza. Il percorso audio legge copie ritardate di $x$, $u$ (bypass), $x_s$ e $x_{lo}$ (le
+componenti dei tagli split-band); il dry del mix è $x$ ritardato. Le richieste di **riduzione**
+($\mathrm{GR}_{bb}$, $\mathrm{GR}_s$, $\mathrm{GR}_{lo}$) passano per
+$$\mathcal{H}_D(v)[n] = \frac{1}{D+1}\sum_{j=0}^{D}\ \max_{i=0..D} v[n-j-i]$$
+(massimo scorrevole su $D+1$ campioni, poi media mobile su $D+1$): una richiesta che compare nel
+sidechain al campione $n_0$ è raggiunta per intero esattamente quando l'evento arriva all'uscita,
+è preceduta da una rampa lineare lunga $D$ e viene rilasciata solo dopo il passaggio dell'evento.
+I guadagni bidirezionali ($g_{syl}$, $g_{dist}$, lift) non passano per $\mathcal H_D$: la loro
+traiettoria precede semplicemente l'audio di $D$. Costo $O(1)$ per campione (coda monotona per il
+massimo, somma corrente ricalcolata esattamente a ogni giro del buffer). Cambiare $D$ durante la
+riproduzione: crossfade di 20 ms fra le due letture ritardate. $D = 0$: identità esatta.
+
 
 ---
 

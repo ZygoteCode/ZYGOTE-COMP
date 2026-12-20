@@ -678,3 +678,96 @@ Il quadro che emerge capovolge l'idea che l'originalità di un compressore vocal
 
 Le note suggeriscono anche un ordine di priorità diverso da quello intuitivo. A giudizio di questo rapporto, il rischio tecnico decisivo non è la CPU, perché la catena di dinamica e i rilevatori proposti sono economici, ma l'affidabilità della rilevazione (pop dipendenti dal microfono, vibrato che si confonde con la dinamica sillabica, formante del cantante che somiglia alla sibilanza, respiri a cavallo della soglia) e la distorsione da modulazione del guadagno alle impostazioni rapide in bassa frequenza. Ne discende, come sintesi delle raccomandazioni delle note, una sequenza pratica: costruire prima il corpus annotato e il banco di misura, implementare le baseline A–E come riferimento, introdurre i rilevatori uno alla volta con confidenza visibile e tassi d'errore misurati, e trattare oversampling, look-ahead e colorazioni come opzioni da giustificare con dati invece che come requisiti di partenza. E poiché alcune sorgenti non si possono riparare, l'onestà del prodotto passa anche dal dire esplicitamente all'utente quando un pop ha saturato la catena o quando il riverbero ha riempito le pause.
 
+
+---
+
+## 8. Secondo ciclo di ricerca (v0.2): sillabe e distanza
+
+Note complete, con ogni affermazione etichettata ([ESTABLISHED], [PAPER], [VENDOR DOC],
+[HYPOTHESIS]) e le fonti: `docs/research/research_notes/Livellamento sillabe e distanza voce/`
+(`syllable_level_dynamics.md`, `distance_compensation.md`). Qui la sintesi e il legame con il
+progetto (DSP_MATHEMATICS §10–13).
+
+### 8.1 Sillabe forti e deboli
+- **Rivelazione dei nuclei.** La ricetta usabile è un inviluppo in banda (Mermelstein: 500–4000 Hz
+  con pre-enfasi) lisciato a 10–20 Hz, picchi separati da minimi di 2–4 dB, un gate relativo e una
+  verifica di sonorità al picco (de Jong & Wempe, script Praat v3; Villing et al. 2006: con lo
+  smoothing a 10 Hz 81,7 % di corrispondenze su TIMIT e 0,5 inserzioni per sillaba, a 40 Hz ~99 %
+  ma 5,6–13 inserzioni). Nella valutazione di Wang & Narayanan (2007) la verifica di pitch è il
+  componente più prezioso. Tutti i metodi pubblicati sono offline o a finestra centrata: nessun
+  rivelatore causale con latenza misurata è stato trovato.
+- **Accento.** L'intensità broadband è un indizio debole; la durata è il più forte e il livello
+  legato all'accento sta sopra ~0,5 kHz (Sluijter & van Heuven 1996, doi:10.1121/1.417955;
+  Sluijter et al. 1997, doi:10.1121/1.417994). Italiano: vocali atone 64 ms contro 116 ms delle
+  toniche e +1,2 dB di enfasi spettrale (Eriksson et al. 2016). Kochanski et al. 2005
+  (doi:10.1121/1.1923349): prominenza marcata da loudness e durata, non da F0. Canto: il livello
+  sale di circa 6 dB per ottava (Titze 2013), quindi appiattire le note combatte la fisica della voce.
+- **Guadagno a velocità sillabica.** Il danno principale è la comodulazione fra voce e fondo
+  (Stone & Moore 2003, doi:10.1121/1.1592160; 2007, doi:10.1121/1.2434754); il controllo a doppia
+  costante di tempo evita la maggior parte del problema (Moore et al. 1991,
+  doi:10.3109/03005369109079851). Le evidenze sull'intelligibilità sono miste; gli ascoltatori
+  preferiscono in genere il controllo lento per comfort.
+- **Misura di loudness.** La loudness integra fino a ~200 ms (Florentine et al. 1996,
+  doi:10.1121/1.415236); il modello di loudness a breve termine di Moore–Glasberg (smoothing derivato
+  ≈22 ms attack / 50 ms release, non verificato sulla pubblicazione del 2002) predice la loudness del
+  parlato dal **massimo** della traccia; gli ascoltatori pesano di più l'inizio di un suono
+  (Oberfeld et al. 2012).
+- **Prior art (documentazione pubblica).** Waves Vocal Rider: latenza zero, range di default
+  ±6 dB, guadagno "idle" fra le parole; iZotope RX Leveler: offline, RMS pesato K, protezione di
+  respiri ed esse; Auphonic: classificatore ML su finestre di 0,4 e 3 s; Melodyne Leveling Macro:
+  offline, avvicina ogni nota alla media senza attraversarla. Nessuno documenta rivelazione a livello
+  di sillaba o transizioni collocate nelle valli.
+
+**Dove il progetto segue le note e dove se ne discosta (per misura):**
+- segue: guadagno costante sul nucleo, correzione parziale a due lati che non attraversa il
+  riferimento, banda morta (*Tolerance*), guardia SNR sui boost, nessun boost su respiri e suoni non
+  sonori, lookahead ≤ 40 ms dichiarato, latenza zero con correzione limitata in velocità;
+- **riferimento**: le note proponevano una mediana mobile; con accento alternato la mediana salta
+  fra i due livelli e le sillabe si scambiano (osservato nel progetto del test, prima del codice).
+  Adottata una media ricorsiva robusta (clipping di Huber + MAD);
+- **misura del livello**: provato lo smoothing asimmetrico 22/50 ms; il guadagno scivolava dentro il
+  nucleo di 0,6–0,9 dB (misurato) perché un inseguitore di picco converge alla velocità del release.
+  Adottato un inviluppo simmetrico di 10 ms con il massimo sul nucleo;
+- **transizioni**: le note proponevano di mantenere il guadagno sulle consonanti iniziali; il
+  progetto rilascia verso 0 dB fra i nuclei, perché con guadagni poco correlati il mantenimento
+  raddoppia la varianza del cambio di CVR (DSP_MATHEMATICS §11.5);
+- **sonorità**: al posto dell'autocorrelazione si usano rapporti di banda (corpo contro banda alta e
+  contro banda sotto 60 Hz): più economici, deterministici, e sufficienti a escludere fricative,
+  sussurri e pop; una verifica di periodicità resta un miglioramento possibile.
+
+### 8.2 Voce lontana e voce vicina
+- **Livello e distanza.** Modello di stanza di Etter (2013, WASPAA):
+  $p(r)/p(r_0) = \sqrt{(1/r_c^2 + 1/r^2)/(1/r_c^2 + 1/r_0^2)}$, quindi $\mathrm{DRR} = 20\log_{10}(r_c/r)$
+  e la compensazione satura oltre la distanza critica. Stanze di esempio di Etter: ufficio 54 m³,
+  $r_c$ 0,78–1,04 m; sala riunioni 172 m³, 1,22–1,52 m; in mancanza di dati suggerisce 0,8 m. Da 5 cm
+  a 2 m il diretto cala di 32 dB, il livello totale solo di 16–25 dB per $r_c$ = 0,3–1,0 m (calcolo
+  dalle note).
+- **Effetto di prossimità** (primo ordine): +14,9 dB a 100 Hz a 5 cm, +9,3 dB a 10 cm, +2,6 dB a
+  30 cm per un cardioide; figura-8 ≈ +20,8 dB a 5 cm. "Un cardioide ha metà effetto" significa metà
+  frequenza d'angolo, non metà dB. Conflitto fra fonti: misure di Millot et al. mostrano un effetto
+  anche su omni, contro DPA e Schoeps ("omni: nessuno").
+- **Indizi a canale singolo.** Il T60 è stimabile alla cieca (ACE challenge, Eaton et al. 2016:
+  ρ fino a 0,778); il DRR no: il miglior stimatore a canale singolo era ML (ρ 0,558), quelli
+  deterministici basati sulla modulazione (famiglia SRMR) avevano ρ ≈ 0. Dal modello MTF la profondità
+  di modulazione si muove con il DRR solo fra circa −5 e +10 dB: utile solo in campo lontano.
+- **Sforzo contro distanza.** Liénard & Di Benedetto 1999: con lo sforzo F0 sale di ~5 Hz/dB, F1 di
+  ~3,5 Hz/dB, le ampiezze A1/A2/A3 di 11/12,4/13 dB per 10 dB di livello. Sundberg & Nordenberg 2006:
+  l'alpha ratio sale di 0,4–0,7 dB per dB di livello. Eriksson & Traunmüller 2002: gli ascoltatori
+  separano sforzo e distanza per le vocali fonate, non per quelle sussurrate. Con microfoni
+  direzionali vicini il segno del cambio di bilanciamento separa i due casi (allontanandosi la voce
+  diventa più brillante, con meno sforzo più scura).
+- **AGC (WebRTC AGC2, dal codice sorgente).** Headroom 5 dB, guadagno massimo 50 dB, variazione
+  ≤ 6 dB/s, soffitto del rumore −50 dBFS, guadagno limitato a (soffitto − rumore stimato), aumenti
+  solo dopo 12 frame di parlato confidente; il VAD è una RNN, quindi un motore strettamente non-ML
+  deve sostituirlo.
+- **Dialogue matching.** iZotope Dialogue Match è offline (AudioSuite) e aggiunge riverbero, non lo
+  toglie: "asciugare" deterministicamente una voce lontana a latenza zero non è realistico.
+
+**Scelte del progetto:** il livello si compensa rispetto a un riferimento "vicino" del parlante
+stesso; lo sforzo si riconosce dall'inclinazione spettrale ($k_e$ = 0,4 dB/dB, limite basso
+dell'intervallo dell'alpha ratio, da validare perché le bande differiscono); la profondità di
+modulazione è solo un indizio secondario; il riverbero non viene toccato; margine sul rumore e
+guadagno fermo nelle pause come in AGC2; nessun uso di F0 (inaffidabile nel canto, dove segue la
+melodia); i sussurri congelano la stima. Due errori di progetto trovati con le misure sono
+documentati in DSP_MATHEMATICS §12.2 e §12.4 (inclinazione mediata in potenza; riferimenti
+aggiornati solo nei momenti forti).

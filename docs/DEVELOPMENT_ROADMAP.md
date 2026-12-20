@@ -14,10 +14,11 @@
 | M3 Nucleo AVDA | **completata su corpus sintetico** (M3_REPORT); taratura su voci reali da fare |
 | M4 Colorazione | **prima versione** (FET/Transformer-inspired, misurata con test unitari); caratterizzazione THD/aliasing completa nell'harness da fare |
 | M5 Adattamento | **prima versione** (AUTO, override, Auto Amount, Apply Recommended) |
-| M6 Preset | **completata** (123 preset, gestione completa, regressione) |
+| M6 Preset | **completata** (139 preset dalla v0.2, gestione completa, regressione) |
 | M7 Interfaccia | **prima versione completa**; verifica d'uso in DAW da fare |
 | M8 Qualità | **in corso**: RT, blocchi, frequenze, hosting VST3, CPU fatti; pluginval e DAW da fare |
-| M9 Rilascio | **v0.1.0 pubblicata** (pre-release, AGPL-3.0, GitHub ZygoteCode/ZYGOTE-COMP); installer e firma del codice da fare |
+| M9 Rilascio | **v0.1.0** (pre-release) e **v0.2.0** (release) pubblicate, AGPL-3.0, GitHub ZygoteCode/ZYGOTE-COMP; installer e firma del codice da fare |
+| M10 Sillabe e distanza | **completata su materiale sintetico** (motori H e I, lookahead, controlli, GUI, preset, M10_REPORT); taratura su voci e stanze reali da fare |
 
 ### M1 — Ricerca e progetto · *completata*
 - [x] Ispezione ambiente e toolchain (DEVELOPMENT_LOG, voce 1).
@@ -81,6 +82,24 @@ Ableton Live 12, FL Studio sono installati), profiling CPU, regressione.
 Build Release, pacchetto di installazione, documentazione utente, preset versionati, asset.
 **Prerequisito**: decisione sulla licenza JUCE (ARCHITECTURE §11).
 
+### M10 — Livellamento sillabico e compensazione della distanza (v0.2)
+- [x] Ricerca agentica con fonti (nuclei sillabici, accento e loudness, compressione sillabica,
+      prior art; legge di distanza e distanza critica, effetto di prossimità, stima cieca del DRR,
+      sforzo vocale e inclinazione spettrale, AGC) — `docs/research/research_notes/Livellamento
+      sillabe e distanza voce/`.
+- [x] Matematica (DSP_MATHEMATICS §10–13) e implementazione dei motori H (Syllable-Synchronous
+      Gain) e I (Distance Compensation) e del lookahead opzionale con latenza dichiarata.
+- [x] Criteri: con i motori spenti il percorso è identico a v0.1 (suite v0.1 invariata); invarianza
+      a blocchi e zero allocazioni con tutti i motori e il lookahead attivi; sillabe alternate di
+      12 dB portate entro 2,5 dB; voce allontanata (−12 dB) ricondotta entro 3 dB; un calo di sforzo
+      con l'inclinazione della letteratura conservato per più del 60 %; guardia di rumore; latenza
+      riportata; bypass ritardato; riferimento appreso salvato nella sessione (test unitari e di
+      integrazione).
+- [x] Confronto a parità di lavoro con compressori convenzionali e ablazione (M10_REPORT).
+- [x] Parametri (39), GUI a pagine, preset (16 nuovi + decisione esplicita su tutti i 123
+      esistenti), migrazione delle sessioni v0.1.
+- [ ] Taratura su registrazioni reali di parlato e canto, in stanze reali; test di ascolto.
+
 ## Piano di implementazione prioritizzato
 
 | Priorità | Lavoro | Perché prima |
@@ -99,7 +118,7 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
 | P3 | Colorazione, modalità lookahead, ottimizzazioni dopo profiling, pacchetto di rilascio | non bloccano la qualità del motore principale |
 
 ## Decisioni che spettano al proprietario
-1. **Licenza JUCE** (AGPLv3 vs commerciale) prima di distribuire.
+1. ~~Licenza JUCE~~ — decisa: AGPL-3.0 (repository pubblico).
 2. **Corpus vocale reale**: registrazioni proprie o dataset con licenza esplicita da scaricare
    (serve approvazione per ogni download: nome, fonte, dimensione).
 3. **pluginval / validatore Steinberg**: download e build da approvare.

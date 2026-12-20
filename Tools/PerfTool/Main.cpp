@@ -1,6 +1,7 @@
 // zygote_perf - CPU cost of AvdaProcessor (docs/MEASUREMENT_PROTOCOL.md section 4.11).
 // Prints a Markdown table: per-block median / 99th percentile time and real-time load (%) of one
-// core, stereo, worst-case settings (Studio + de-ess + plosive cut + lift + auto gain).
+// core, stereo, worst-case settings (Studio + de-ess + plosive cut + lift + auto gain + syllable
+// and distance engines + proximity shelf + 20 ms lookahead).
 
 #include "DSP/AVDA/AvdaProcessor.h"
 #include "DSP/Core/DspInfo.h"
@@ -29,6 +30,10 @@ int main()
             p.liftDb = 4.0;
             p.autoGain = true;
             p.thresholdDb = -30.0;
+            p.syllable = 0.8;
+            p.distance = 0.8;
+            p.proximityRestore = 0.5;
+            p.lookaheadMs = 20.0;
             AvdaProcessor proc;
             proc.setParameters (p);
             proc.prepare (fs, block, 2);

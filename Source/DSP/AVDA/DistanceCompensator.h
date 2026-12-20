@@ -53,7 +53,7 @@ namespace zygote::dsp
         tone       LF shelf = proximity * G (a directional microphone's proximity boost fades
                        with distance; restoring it in proportion to the level restored)
     k_e is the tilt change per dB of level change caused by vocal effort: 0.4, the low end of the
-    0.4-0.7 dB/dB alpha-ratio slope reported for vocal loudness variation (RESEARCH section 12);
+    0.4-0.7 dB/dB alpha-ratio slope reported for vocal loudness variation (RESEARCH §8.2);
     a design assumption to validate, since the bands used here differ from the alpha ratio's. */
 class DistanceCompensator
 {
