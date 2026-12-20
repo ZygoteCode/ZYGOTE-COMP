@@ -37,9 +37,12 @@ namespace zygote::dsp
 
     References (L_m,ref, L_s,ref, T_ref, P_ref, M_ref) are matched typical values, tracked together
     by one symmetric average (tau 4 s, 0.3 s at the start) with the update weight
-    u = 1 - S(max(D_f, D_m, D_s); 3, 6) (1 - guard eps): near or above the reference they follow
-    the voice; for a deficit of 6 dB or more they follow only as far as the deficit is explained by
-    effort, so a distance drop never becomes the new normal. The fast deficit D_f (150 ms power
+    u = 1 - S(max(D_f, D_m, D_s); 3, 6) (1 - guard eps) and the rate raised by (1 + 2 guard eps):
+    near or above the reference they follow the voice; for a deficit of 6 dB or more they follow only
+    as far as the deficit is explained by effort, so a distance drop never becomes the new normal,
+    while a softer passage with clear effort evidence is accepted up to 2.5 times faster. (A fixed
+    2 s average helped effort as much but also absorbed small distance changes and slow drifts:
+    measured, omni 8 -> 25 cm residual 2.7 -> 4.0 dB; the raise only acts with evidence.) The fast deficit D_f (150 ms power
     level against the same reference) sees a fresh drop at once; the slower ones keep the
     references still through the louder words of a softer passage. "Learn" pins them.
         deficits   D_m = L_m,ref - L_m (gain),  D_s = L_s,ref - L_s,  D_T = T_ref - T,
@@ -107,6 +110,7 @@ public:
     static constexpr double kLowRunS = 0.6;
     static constexpr double kSlowWarmupS = 0.25;
     static constexpr double kMinPeriodicity = 0.7;
+    static constexpr double kAcceptBoost = 2.0;   // reference rate x (1 + 2 guard eps)
 
     void prepare (double sampleRate) noexcept
     {
@@ -262,7 +266,7 @@ public:
             const double deficitFast = std::max (0.0, levelMedRef - powerToDb (eLevelFast));
             const double u = 1.0 - smoothstep (std::max ({ deficitFast, deficitMed, deficitSlow }), 3.0, 6.0)
                                        * (1.0 - clamp01 (cfg.guard) * effortValue);
-            const double k = (1.0 - a) * u;
+            const double k = (1.0 - a) * u * (1.0 + kAcceptBoost * clamp01 (cfg.guard) * effortValue);
             levelMedRef += k * (levelMed - levelMedRef);
             levelSlowRef += k * (levelSlow - levelSlowRef);
             tiltRef += k * (tilt - tiltRef);

@@ -763,13 +763,40 @@ progetto (DSP_MATHEMATICS §10–13).
 - **Dialogue matching.** iZotope Dialogue Match è offline (AudioSuite) e aggiunge riverbero, non lo
   toglie: "asciugare" deterministicamente una voce lontana a latenza zero non è realistico.
 
-**Scelte del progetto:** il livello si compensa rispetto a un riferimento "vicino" del parlante
+**Scelte del progetto (v0.2.0):** il livello si compensa rispetto a un riferimento "vicino" del parlante
 stesso; lo sforzo si riconosce dall'inclinazione spettrale (pendenza della nostra misura
 $k_e$ = 0,3 dB/dB, tarata misurando l'effetto di cambi di sforzo con alpha ratio 0,4–0,7 dB/dB sulla
 voce sintetica; da validare su voci reali); la profondità di
 modulazione è solo un indizio secondario; il riverbero non viene toccato; margine sul rumore e
 guadagno fermo nelle pause come in AGC2; nessun uso di F0 (inaffidabile nel canto, dove segue la
-melodia); i sussurri congelano la stima. Due errori di progetto trovati con le misure sono
+melodia; ripreso in v0.2.1 per il solo parlato, §8.3); i sussurri congelano la stima. Due errori di progetto trovati con le misure sono
 documentati in DSP_MATHEMATICS §12.2–12.4 e nel DEVELOPMENT_LOG (inclinazione mediata in potenza;
 riferimenti aggiornati solo nei momenti forti; rumore nella banda alta; varianza fra vocali;
 inizializzazione delle medie in dB).
+
+### 8.3 Terzo ciclo (v0.2.1): riconoscere meglio lo sforzo
+
+Misura di partenza (M10, v0.2.0): con guardia 75 % il motore annullava il 27 / 36 / 21 % di cali di
+sforzo deliberati di 8 / 12 / 5 dB. La telemetria mostrava due cause: (1) l'evidenza di sforzo
+restava vicina a 0 per 2–3 s (fino a 10 s a −12 dB) mentre il guadagno saliva a 5–7 dB; (2) il
+deficit veloce inseguiva le buche fra parole (fino a 11,8 dB in un passaggio di −5 dB).
+
+- **F0 e sforzo.** Liénard & Di Benedetto (JASA 1999): F0 sale di circa 5 Hz per dB di livello
+  (0,4–0,7 semitoni per dB fra 120 e 200 Hz). Traunmüller & Eriksson (JASA 2000, "Acoustic effects of
+  variation in vocal effort by men, women, and children"): F0 è fra i parametri più influenzati dallo
+  sforzo. La distanza non cambia F0: è un indizio indipendente dall'inclinazione, che invece è
+  indebolita dal rumore della stanza e assente in banda stretta.
+- **Stima deterministica di F0.** YIN (de Cheveigné & Kawahara, JASA 2002): funzione differenza con
+  normalizzazione a media cumulativa e soglia assoluta; errori grossolani bassi su parlato, nessun
+  addestramento, costo prevedibile. Scelto rispetto all'autocorrelazione semplice (più errori di
+  ottava) e ai metodi ML (esclusi dalla specifica).
+- **Limite noto.** Nel parlato anche l'intonazione sposta F0 (domande, enfasi), e nel canto F0 segue
+  la melodia: l'indizio è mediato su 2 s di nuclei, conta solo insieme a un deficit di livello ed è
+  spento nel modo Singing.
+
+**Scelte del progetto (v0.2.1):** pitch YIN su nuclei periodici come secondo indizio di sforzo,
+combinato con l'inclinazione per OR probabilistico, pendenza $k_p$ = 0,25 st/dB (metà del limite
+basso di Liénard: prudente); $k_e$ = 0,2 (quanto il motore vede davvero); il guadagno segue un livello
+sui soli nuclei a 0,6 s invece dell'inviluppo 150/600 ms; deficit sotto ~5 dB lasciati al leveler.
+Formule e misure in DSP_MATHEMATICS §12; risultati in M10. Tutte le tarature vengono da voci
+sintetiche: il corpus reale resta il prossimo passo.

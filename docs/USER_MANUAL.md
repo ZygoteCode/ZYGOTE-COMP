@@ -135,9 +135,12 @@ cori e bus a più voci.
 Quando il parlante si allontana dal microfono il livello cala (circa −6 dB per raddoppio della
 distanza, meno in una stanza riverberante), un microfono direzionale perde i bassi dell'effetto di
 prossimità e la stanza si sente di più. Quando invece il parlante **sceglie** di parlare più piano,
-il livello cala ma cambia anche il timbro: la voce diventa più scura. Il motore usa questa
-differenza: un calo con timbro invariato è trattato come distanza e recuperato, un calo con il
-timbro più scuro dello sforzo ridotto è trattato come intenzione e lasciato quasi intatto.
+il livello cala ma cambiano anche il timbro (la voce diventa più scura) e, nel parlato, il tono (il
+pitch scende un po'). Il motore usa queste differenze: un calo con timbro e tono invariati è trattato
+come distanza e recuperato; un calo con il timbro più scuro **o** il tono più basso dello sforzo
+ridotto è trattato come intenzione e lasciato quasi intatto. Nel modo **Singing** il tono non viene
+usato, perché segue la melodia. I cali piccoli (sotto ~5 dB) sono lasciati al leveler: lì timbro e
+tono cambiano troppo poco per distinguere i due casi.
 
 Pagina **DISTANCE**:
 - **Max Gain** — guadagno massimo che il motore può aggiungere. In ogni caso alza solo una voce
@@ -150,9 +153,11 @@ Pagina **DISTANCE**:
   ridotto non viene compensato; 0 % = ogni calo viene compensato (livellatore verso l'alto).
 - **Proximity** — riporta i bassi che un microfono direzionale perde allontanandosi, in proporzione
   al guadagno di distanza. Con microfoni omnidirezionali (lavalier, boundary) lascialo a 0 %.
-- **LEARN CLOSE** — premilo mentre il parlante è nella posizione normale, vicina: livello e timbro
-  di quel momento diventano il riferimento da ripristinare (salvato con la sessione). Senza Learn
-  il riferimento viene seguito automaticamente.
+- **LEARN CLOSE** — premilo mentre il parlante è nella posizione normale, vicina: livello, timbro e
+  tono di quel momento diventano il riferimento da ripristinare (salvato con la sessione). Senza
+  Learn il riferimento viene seguito automaticamente. Una sessione salvata con la 0.2.0 ritrova
+  livello e timbro appresi, ma non il tono: premi di nuovo LEARN CLOSE per riattivare anche
+  quell'indizio.
 - **AUTO REFERENCE** — dimentica il riferimento appreso e torna a quello automatico.
 
 Nelle pause il guadagno resta fermo (niente "respiro" del rumore di fondo). Il motore non toglie
@@ -211,9 +216,12 @@ AUTO non tocca i controlli Syllable e Distance.
 - I pop con energia quasi tutta sopra 60 Hz vengono riconosciuti meno di frequente.
 - Syllable segue i nuclei vocalici, non le parole: sillabe molto veloci e legate vengono
   raggruppate; sussurri e fricative non sono sillabe per il motore (non vengono alzati).
-- Distance non toglie il riverbero; nelle stanze rumorose il margine di 20 dB sul rumore limita il
-  recupero delle voci molto lontane; nel canto un cambio di registro può essere letto come sforzo
-  (alza Effort Guard e usa LEARN CLOSE); in banda telefonica l'indizio di sforzo non funziona.
+- Distance non toglie il riverbero; nelle stanze rumorose il margine sul rumore (voce almeno 12 dB
+  sopra il rumore, rumore rialzato almeno 25 dB sotto la voce vicina) limita il recupero delle voci
+  molto lontane; nel canto un cambio di registro può essere letto come sforzo (alza Effort Guard e
+  usa LEARN CLOSE); in banda telefonica resta solo l'indizio del tono (e nel canto nessuno); nel
+  parlato anche l'intonazione cambia il tono, quindi un passaggio più basso **e** più piano conta
+  come sforzo; gli allontanamenti che costano meno di ~5 dB sono lasciati al leveler.
 - Le soglie dei rivelatori sono state tarate e misurate su materiale vocale sintetico etichettato
   (voce sintetica, stanza modellata al primo ordine): la taratura su registrazioni reali è ancora
   da fare (vedi `Analysis/Reports/M3_REPORT.md` e `M10_REPORT.md`).

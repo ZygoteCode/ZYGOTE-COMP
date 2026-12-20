@@ -206,7 +206,13 @@ costante (coda esponenziale sintetica, T60 0,45 s) uguale al diretto alla distan
 $r_c$ = 0,8 m (Etter 2013); percorso a tratti 8 cm → 40 cm → 8 cm → 80 cm → 8 cm → 25 cm con
 dissolvenze di 0,6 s; versione con microfono omni (senza prossimità). Corpus di **sforzo**: sempre a
 8 cm, tratti più piani di 8 / 12 / 5 dB con inclinazione spettrale di 0,5 dB per dB sopra 1 kHz
-(alpha ratio, Sundberg & Nordenberg 2006). Rumore rosa a −66 dBFS aggiunto dopo la simulazione.
+(alpha ratio, Sundberg & Nordenberg 2006). Dalla v0.2.1 in due versioni: **solo inclinazione** (il
+caso del canto, dove l'indizio di pitch è spento) e **inclinazione + F0**, con lo stesso contenuto
+(stesso seme: frasi, sillabe, livelli ed etichette identici) e F0 abbassata di 0,25 semitoni per dB
+di calo (`voice.synthesize_f0_schedule`, dissolvenze di 0,3 s; metà del limite basso dei ~5 Hz/dB di
+Liénard & Di Benedetto 1999). Le dissolvenze di distanza e sforzo estendono i bordi del segnale
+(fino alla v0.2.0 il primo e l'ultimo mezzo intervallo sfumavano verso 0,5: effetto solo ai bordi
+del corpus). Rumore rosa a −66 dBFS aggiunto dopo la simulazione.
 Metriche (da 2 s dopo ogni cambio): differenza vicino − lontano dei nuclei vocalici in ingresso e in
 uscita; variazione del bilanciamento < 250 Hz / 250–2000 Hz fra vicino e lontano; rumore nelle
 pause dei tratti lontani rispetto ai vicini; **perdita di sforzo** = frazione del calo di sforzo

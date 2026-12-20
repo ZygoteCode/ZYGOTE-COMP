@@ -42,7 +42,7 @@
         │                     │               │
         ▼                     ▼               ▼
    H Syllable-Synchronous Gain (nuclei, un guadagno per sillaba) ─┐  G_pre = g_syl + g_dist
-   I Distance Compensation (livello, inclinazione, profondità)  ─┘  (in dB, prima del leveler)
+   I Distance Compensation (livello, inclinazione, pitch, prof.) ┘  (in dB, prima del leveler)
         │                     │               │
         ▼                     ▼               ▼
    ┌─────────────── Vocal Leveler ──┐   Peak Control (dominio post-leveler)
@@ -82,7 +82,7 @@ ZYGOTE-COMP/
   Source/
     DSP/                    libreria zygote_dsp
       Core/                 matematica, smoother, denormali, info versione
-      Spectral/             TPT SVF
+      Spectral/             TPT SVF, tracker di pitch YIN (indizio di sforzo, v0.2.1)
       Envelope/             rivelatori di energia e picco
       Dynamics/             curve statiche, compressori baseline
       Detectors/            pavimento di rumore, attività, sibilanti, plosive, articolazione

@@ -316,6 +316,7 @@ def write_report(a, b, c, d, started):
             L.append(f"| {k} | " + " | ".join(cells) + " |")
         L.append("")
     L.append("## C. Catena completa (modo Broadcast)\n")
+    L.append("Sillabe: voce maschile parlata; distanza: percorso cardioide di B; sforzo: corpus con pitch (Broadcast è un modo da parlato; fino alla v0.2.0 qui si usava il corpus con la sola inclinazione). Nella catena completa il leveler riduce comunque i cambi di sforzo come ogni compressore: la guardia protegge solo dalla compensazione di distanza.\n")
     L.append("| Configurazione | Dispersione sillabe out (dB) | Var. interna (dB) | ΔCVR (dB) | Pause alzate (dB) | Vicino−lontano in → out (media, dB) | Sforzo in → out (media, dB) |")
     L.append("|---|---|---|---|---|---|---|")
     for k, m in c.items():
