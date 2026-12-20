@@ -193,3 +193,49 @@ latenza e ritardo esatto di tutti i percorsi, cambio di lookahead senza clic, in
 zero allocazioni con tutto attivo, migrazione sessioni v0.1, latenza all'host, bypass ritardato,
 riferimento appreso salvato e ripristinato. Tutti i test di v0.1 passano senza modifiche con i
 motori nuovi spenti.
+
+## 2026-12-20 · v0.2.1 · Riconoscimento dello sforzo vocale (pitch)
+**Richiesta del proprietario**: dopo la v0.2.0, migliorare il riconoscimento dello sforzo vocale del
+motore di distanza (la v0.2.0 annullava il 21–36 % dei cali di sforzo deliberati, guardia 75 %).
+
+**Diagnosi prima di cambiare** (telemetria sul corpus di sforzo M10): (1) perdita soprattutto
+transitoria: l'evidenza di sforzo restava vicina a 0 per 2–3 s (fino a 10 s a −12 dB) mentre il
+guadagno saliva a 5–7 dB; (2) il deficit che comandava il guadagno (potenza 150/600 ms su tutta la
+voce) inseguiva le buche fra le parole: fino a 11,8 dB in un passaggio di −5 dB.
+
+**Ricerca** (RESEARCH §8.3): F0 sale con lo sforzo (~5 Hz/dB, Liénard & Di Benedetto 1999;
+Traunmüller & Eriksson 2000) e non cambia con la distanza; YIN (de Cheveigné & Kawahara 2002) come
+stimatore deterministico.
+
+**Implementazione** (DSP_MATHEMATICS §12): tracker YIN su copia decimata (§12.7, 3 test); indizio di
+pitch combinato con l'inclinazione per OR probabilistico, spento nel modo Singing; livello del
+guadagno sui soli nuclei a 0,6 s; congelamento dei riferimenti sul massimo dei deficit veloce, medio
+e lento; zona morta $S(D_m; 3, 8)$; $k_e$ 0,3 → 0,2; velocità dei riferimenti × (1 + 2 guard·ε);
+stato della sessione con `levelMedium` e `pitch` (migrazione delle sessioni v0.2.0 da `levelSlow`,
+test); telemetria `f0`, `periodicity`, `distance_pitch_drop`; corpus di sforzo con F0 a contenuto
+identico (`synthesize_f0_schedule`); dissolvenze della simulazione senza sfumatura ai bordi.
+
+**Errori e tentativi scartati** (in ordine, tutti misurati):
+1. *Livello del guadagno come media in dB su tutti i frame sonori*: attacchi e code lo tenevano ~10 dB
+   sotto le vocali, rumoroso e lento; due test fallivano (residuo dopo un allontanamento 7,7 dB
+   invece di < 3; guadagno con riferimento appreso 6,4 invece di > 8). Misurato solo sui nuclei:
+   test verdi.
+2. *Regola di maturità* (un deficit nuovo vale come sforzo finché l'evidenza non ha avuto 1 s di
+   nuclei): nei primi 0,5–3 s il guadagno su uno sforzo scendeva appena (0,91 / 0,83 → 0,78 / 0,64
+   dB), su un allontanamento si dimezzava (2,73 / 3,57 / 0,76 → 1,42 / 2,51 / 0,51 dB). Scartata.
+3. *Zona morta*: $S(D;1,4)$ → $S(D;2,6)$ → $S(D;3,8)$, insieme a $k_e$ = 0,2: perdita a −5 dB
+   34 % → 20 % → 16 % (solo inclinazione), residui di distanza leggermente migliori (sparisce il
+   piccolo guadagno spurio nei tratti vicini).
+4. *Il motore vedeva circa un terzo del calo di pitch* (per −2 / −3 / −1,25 semitoni il tracker
+   misura −2,4 / −2,9 / −0,8, il motore +0,8 / +1,1 / +0,1): 2 s di nuclei sono 6–7 s di tempo reale
+   (i nuclei occupano circa un terzo del parlato) e il riferimento insegue una media ancora in
+   ritardo dal tratto precedente. Provate: medie lente a 1 s (risultati misti), riferimenti fissi a
+   2 s (sforzo molto meglio, ma omni 8 → 25 cm residuo 2,7 → 4,0 dB e derive lente assorbite),
+   velocità dei riferimenti aumentata solo con l'evidenza × (1 + guard·ε) e × (1 + 2 guard·ε).
+   Scelta l'ultima (tabella in DSP_MATHEMATICS §12.4). Resta il limite del ritardo delle medie lente.
+
+**Risultati M10** (guardia 75 %, materiale sintetico): perdita di sforzo 15 / 7 / 15 % (−5 / −8 / −12 dB, solo inclinazione; v0.2.0: 21 / 27 / 36 %), 23 / 4 / 7 % con il calo di pitch del parlato (guardia 100 %: 9 / 2 / 6 % e 16 / 2 / 3 %), contro 67–71 % di un compressore lento a pari correzione; distanza (cardioide) 40 cm 15,6 → 3,3 dB, 25 cm 13,1 → 1,7 dB, 80 cm 19,3 → 7,2 dB (v0.2.0: 3,2 / 2,3 / 6,8); omni 1,5 / 4,5 / 3,5 dB (v0.2.0: 2,0 / 4,4 / 2,8: il caso a 25 cm è il prezzo dell'accelerazione dei riferimenti); rumore nelle pause lontane 11,7 / 10,9 dB (12,2 / 11,2). Catena Broadcast: sillabe e distanza come in v0.2.0 entro 0,2 dB (la sezione C ora usa il corpus di sforzo con pitch). CPU invariata entro la dispersione delle misure (~2,2–2,7 % di un core a 44,1/48 kHz, PERF_v0.2.1.md).
+
+**Test**: 5 nuovi (81 in totale): tracker di pitch (precisione 1 % a 70–800 Hz e 44,1 / 48 / 96 kHz,
+rumore e silenzio, cambio 120 → 180 Hz), sforzo riconosciuto dal pitch nel parlato e non nel modo
+Singing, migrazione del riferimento di distanza salvato dalla v0.2.0.

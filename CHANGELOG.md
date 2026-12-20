@@ -4,6 +4,62 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.2.1] — 2026-12-20
+
+Better recognition of vocal effort in distance compensation.
+
+### Added
+- **Pitch as a second effort cue.** A deterministic YIN pitch tracker (de Cheveigné & Kawahara
+  2002; decimated to about 8 kHz, 25 ms window, 10 ms hop, fixed memory, no allocation) measures F0
+  over periodic vowel nuclei. A level drop with a lower pitch is read as reduced vocal effort (effort
+  raises F0 by about 5 Hz per dB, Liénard & Di Benedetto 1999); a drop with unchanged pitch and
+  timbre is read as distance. The pitch and spectral-tilt cues are combined so that either one is
+  enough. The pitch cue is off in the Singing mode, where pitch follows the melody.
+- Telemetry columns `f0`, `periodicity` and `distance_pitch_drop` in the offline renderer.
+- M10 measures vocal effort changes on two corpora: tilt only (the singing case) and tilt plus the
+  pitch change of lower effort (same content, F0 lowered by 0.25 semitones per dB).
+- 5 new automated tests (81 in total): pitch accuracy at 44.1 / 48 / 96 kHz, noise and silence,
+  pitch changes; effort recognised from pitch in speech but not in the Singing mode; migration of
+  distance references saved by v0.2.0.
+
+### Changed
+- The distance gain follows a 0.6 s level measured on vowel nuclei only. v0.2.0 used a 150/600 ms
+  power envelope that chased word-to-word level changes (a passage 5 dB softer showed deficits of up
+  to 11.8 dB, and the gain rose on them).
+- The close-voice references accept a softer passage up to 2.5 times faster when the effort
+  evidence is clear (without evidence they keep their 4 s average), and they freeze on the largest of
+  a fast, a medium and a slow level deficit.
+- Deficits below about 5 dB are left to the leveler: the cues are too small there to tell effort
+  from distance.
+- Tilt slope of the effort model 0.3 → 0.2 dB/dB (what the engine actually measures).
+- Session state: the learned distance reference also stores the pitch reference and a
+  `levelMedium` value. Sessions saved by v0.2.0 keep their learned level and timbre reference; the
+  pitch cue stays off for them until the next LEARN CLOSE.
+- Analysis: the crossfades of the room and effort simulation no longer fade the first and last
+  half-window of a corpus towards 0.5.
+
+### Measured (M10, synthetic labelled material, Effort Guard 75 %)
+- Effort leak (fraction of a deliberate effort drop that is undone, −5 / −8 / −12 dB): tilt-only
+  corpus 15 / 7 / 15 % (v0.2.0: 21 / 27 / 36 %); with the pitch change of speech 23 / 4 / 7 %. A slow
+  compressor making the same average correction undoes 67–71 %.
+- Distance (cardioid, close − far level): 40 cm 15.6 → 3.3 dB (v0.2.0: 3.2), 25 cm 13.1 → 1.7 dB
+  (2.3), 80 cm 19.3 → 7.2 dB (6.8, limited by the noise margin); omni 40 / 80 / 25 cm residuals
+  1.5 / 4.5 / 3.5 dB (v0.2.0: 2.0 / 4.4 / 2.8). Room noise lifted in distant pauses 11.7 / 10.9 dB
+  (12.2 / 11.2).
+- CPU unchanged within the run-to-run spread: ~2.2–2.7 % of a core at 44.1/48 kHz in the worst case
+  (`Analysis/Reports/PERF_v0.2.1.md`).
+
+### Known limitations
+- In speech, intonation also moves F0 (questions, emphasis): a passage that is both lower and
+  softer counts as effort even if the talker moved away. Whispers and creaky voice have no pitch;
+  narrow-band (telephone) audio keeps only the pitch cue.
+- The slow cues average 2 s of vowel nuclei, about 6–7 s of speech: after a change they carry the
+  previous passage for several seconds, so short effort changes still leak (15–23 % for a 5 dB
+  change in the measurements).
+- Distance changes that cost less than about 5 dB are left to the leveler.
+- All tuning and measurements use synthetic material; calibration with real recordings and
+  listening tests are still to do.
+
 ## [0.2.0] — 2026-12-20
 
 Syllable leveling, distance compensation and optional lookahead.

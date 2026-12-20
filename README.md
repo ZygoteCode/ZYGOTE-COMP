@@ -7,7 +7,7 @@ differently from the vowels it levels, brings **strong and weak syllables to one
 
 ![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.2.png)
 
-> **Status: v0.2.0.** The engine is verified by 76 automated tests and by measurements on labelled
+> **Status: v0.2.1.** The engine is verified by 81 automated tests and by measurements on labelled
 > synthetic vocal material (synthetic voice, first-order room and microphone model). It has **not
 > yet** been validated with listening tests or tuned on real vocal recordings. Feedback is welcome.
 
@@ -50,7 +50,8 @@ machine-learning dependency.
   down to weak, typical, weak up to strong) and a *Tolerance* keeps natural stress contrast.
 - **Distance compensation**: restores the level (and optionally the lost proximity-effect low end)
   of a voice that moved away, while changes of vocal effort — recognised by the darker spectral
-  tilt of a softer voice — are largely left alone. *LEARN CLOSE* fixes the reference.
+  tilt and, in speech, the lower pitch of a softer voice — are largely left alone. *LEARN CLOSE*
+  fixes the reference.
 - **Zero latency** by default, **optional lookahead** (5–40 ms, reported to the host); mono and
   stereo (linked gain keeps the stereo image).
 - **Seven operating modes** that are different DSP strategies, not just presets: Natural, Studio,
@@ -120,13 +121,17 @@ background is not modulated. At zero latency cuts start about 10 ms and boosts a
 syllable; with 20–40 ms of lookahead the gain is in place before the syllable reaches the output.
 
 **Distance Compensation.** A level deficit against the talker's own close reference is compensated
-unless the spectral tilt explains it: a softer voice is darker (the alpha ratio rises by 0.4–0.7 dB
-per dB of level with vocal effort), a talker who moves away from a cardioid gets brighter (lost
-proximity effect). The tilt is measured inside vowel nuclei, cleaned of each band's noise floor and
-averaged over about ten vowels; modulation depth (room) is a secondary cue only. Gain rises with the
-response time, falls four times faster, holds in pauses, and is limited so that only a voice at least
-12 dB above the noise floor is lifted and the lifted noise stays 25 dB below the close voice. The
-room's reverberation is not removed — no deterministic real-time method can do that reliably.
+unless vocal effort explains it. Two cues say "effort": the spectral tilt (a softer voice is darker:
+the alpha ratio rises by 0.4–0.7 dB per dB of level with vocal effort, while a talker who moves away
+from a cardioid gets brighter) and, since 0.2.1, the pitch (effort raises F0 by about 5 Hz per dB;
+distance does not change it). Either cue is enough. Pitch comes from a deterministic YIN tracker
+over periodic vowel nuclei and is not used in the Singing mode, where it follows the melody. The
+cues are measured inside vowel nuclei; the tilt is cleaned of each band's noise floor; modulation
+depth (room) is a secondary cue only. The gain follows a 0.6 s vowel-nucleus level, leaves deficits
+below ~5 dB to the leveler, rises with the response time, falls four times faster, holds in pauses,
+and is limited so that only a voice at least 12 dB above the noise floor is lifted and the lifted
+noise stays 25 dB below the close voice. The room's reverberation is not removed — no deterministic
+real-time method can do that reliably.
 
 ## Measured results
 
@@ -151,25 +156,30 @@ variation inside notes, against 0.66–1.09 dB for the compressors at the same s
 Distance: the talker moves between 8 cm and 25 / 40 / 80 cm from a cardioid in a room with a 0.8 m
 critical distance (first-order model: 1/r direct field with proximity effect, constant reverberant
 field). Vocal effort: the same talker, always at 8 cm, speaks 5 / 8 / 12 dB more softly with the
-spectral tilt of lower effort. *Effort leak* = fraction of a deliberate effort drop that is undone.
+spectral tilt of lower effort, either at the same pitch (the singing case) or with the pitch lowered
+by 0.25 semitones per dB (speech; a deliberately conservative half of the slope reported in the
+literature). *Effort leak* = fraction of a deliberate effort drop that is undone.
 
-| Processor | Close − far level, 40 cm (in 15.6 dB) | 25 cm (in 13.1 dB) | 80 cm (in 19.3 dB) | Effort leak −5 / −8 / −12 dB ↓ |
-|---|---|---|---|---|
-| **AVDA distance, Effort Guard 75 %** | **3.2 dB** | **2.3 dB** | 6.8 dB | **21 / 27 / 36 %** |
-| AVDA distance, Effort Guard 100 % | 3.2 dB | 2.3 dB | 6.8 dB | 15 / 18 / 29 % |
-| AVDA distance, Effort Guard 0 % | 3.2 dB | 2.3 dB | 6.7 dB | 60 / 85 / 73 % |
-| Slow RMS compressor (50/1000 ms, 4:1), same average correction | 4.7 dB | 4.2 dB | 5.4 dB | 67 / 69 / 70 % |
+| Processor | Close − far level, 40 cm (in 15.6 dB) | 25 cm (in 13.1 dB) | 80 cm (in 19.3 dB) | Effort leak −5 / −8 / −12 dB, tilt only ↓ | … with the pitch change ↓ |
+|---|---|---|---|---|---|
+| **AVDA distance, Effort Guard 75 %** | **3.3 dB** | **1.7 dB** | 7.2 dB | **15 / 7 / 15 %** | **23 / 4 / 7 %** |
+| AVDA distance, Effort Guard 100 % | 3.3 dB | 1.7 dB | 7.2 dB | 9 / 2 / 6 % | 16 / 2 / 3 % |
+| AVDA distance, Effort Guard 0 % | 3.3 dB | 1.7 dB | 7.1 dB | 76 / 89 / 81 % | 86 / 92 / 80 % |
+| Slow RMS compressor (50/1000 ms, 4:1), same average correction | 4.7 dB | 4.1 dB | 5.4 dB | 67 / 69 / 70 % | 69 / 71 / 71 % |
+| *v0.2.0, Effort Guard 75 %* | *3.2 dB* | *2.3 dB* | *6.8 dB* | *21 / 27 / 36 %* | — |
 
 What this shows, honestly: the syllable engine evens syllables with far smaller side effects than
 compressors at the same evenness (it does not lift pauses and changes the consonant/vowel balance
 much less); at zero latency it deforms the start of a syllable more than with lookahead. The distance
-engine recovers ~12 dB of a 15 dB drop and keeps most of a deliberate effort change, while a slow
-compressor flattens effort and distance alike. At 80 cm the noise margin limits the correction by
-design, and in the pauses of distant passages the room noise rises by the gain applied (11–12 dB
-here): limit *Max Gain* if that matters. The effort guard is imperfect (21–36 % leak). Full tables,
+engine recovers ~12 dB of a 15.6 dB drop and, since 0.2.1, keeps 85–93 % of a deliberate effort
+change (77–96 % when the pitch changes too, as in speech), while a slow compressor flattens effort and
+distance alike. At 80 cm the noise margin limits the correction by design, and in the pauses of
+distant passages the room noise rises by the gain applied (11–12 dB here): limit *Max Gain* if that
+matters. The effort guard is still imperfect: a short 5 dB change leaks 15–23 %, because the cues
+average about two seconds of vowels and carry the previous passage for a while. Full tables,
 ablations and limitations: [Analysis/Reports/M10_REPORT.md](Analysis/Reports/M10_REPORT.md).
 
-### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB)
+### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB; with v0.2.1: identical)
 
 Equal-work comparison on the labelled synthetic vocal corpus: every processor's threshold is
 calibrated so that vowels receive **6.0 dB** of average gain reduction; then side effects are
@@ -199,7 +209,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.2.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.2.1-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -209,7 +219,8 @@ tests and real recordings are the next validation step.*
 Requirements: Windows 10/11 64-bit and a VST3 host. The binary uses the static MSVC runtime, so no
 redistributable is needed. It is not code-signed yet. A standalone application is also provided.
 Sessions and presets saved with 0.1 open in 0.2 and sound exactly as before (every new engine
-starts off).
+starts off). Sessions saved with 0.2.0 keep their learned distance reference; its pitch part is
+learned at the next *LEARN CLOSE*.
 
 ## Quick start
 
@@ -301,7 +312,7 @@ bit-for-bit reproducibility).
 | Channels | mono → mono, stereo → stereo (linked gain) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
 | Parameters | 39 (state version 2; older sessions are migrated) |
-| CPU (worst case: every engine, 20 ms lookahead, stereo, one core of the development machine) | ~2.3–3.3 % at 44.1/48 kHz, ~5 % at 96 kHz, ~9–10 % at 192 kHz |
+| CPU (worst case: every engine, 20 ms lookahead, stereo, one core of the development machine) | ~2.2–2.7 % at 44.1/48 kHz, ~5 % at 96 kHz, ~9–10 % at 192 kHz ([PERF_v0.2.1](Analysis/Reports/PERF_v0.2.1.md)) |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 
 ## Building from source
@@ -319,11 +330,12 @@ Options: `-Config Debug`, `-Target <name>`, `-NoTests`, `-Clean`. Artifacts:
 
 ## Testing and measurement
 
-- **76 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
+- **81 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
   invariants (bit-exact transparency at Amount 0, zero allocations, block-size invariance,
-  stability on silence/DC/square waves/NaN), syllable equalisation, distance versus effort, noise
-  margins, lookahead latency and exact delays, session migration, plug-in integration, preset
-  regression, AUTO, and **hosting of the built VST3** through JUCE's VST3 host implementation.
+  stability on silence/DC/square waves/NaN), syllable equalisation, distance versus effort, pitch
+  tracking, noise margins, lookahead latency and exact delays, session migration, plug-in
+  integration, preset regression, AUTO, and **hosting of the built VST3** through JUCE's VST3 host
+  implementation.
 - **Python measurement harness** driving the production DSP through the offline renderer
   `zygote_render`:
 
@@ -368,9 +380,11 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
   singing use Sensitivity 6 dB or vibrato splits long notes.
 - Distance compensation does not remove room reverberation; in noisy rooms the noise margin limits
   the correction of very distant voices and the room noise in distant passages rises with the gain;
-  the effort guard still lets 15–36 % of a deliberate effort drop through in the measurements; in
-  singing a register change can look like an effort change; it is blind on narrow-band (telephone)
-  audio.
+  at the default Effort Guard (75 %) 4–23 % of a deliberate effort drop is still undone in the
+  measurements (most for short 5 dB changes); in speech intonation also moves pitch, so a passage that is both lower and
+  softer counts as effort; in singing a register change can look like an effort change; on
+  narrow-band (telephone) audio only the pitch cue works; distance changes that cost less than about
+  5 dB are left to the leveler.
 - Pops whose energy lies almost entirely above 60 Hz are detected less reliably.
 - Windows only for now; the binary is not code-signed.
 

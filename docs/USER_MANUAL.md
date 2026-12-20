@@ -204,8 +204,9 @@ AUTO non tocca i controlli Syllable e Distance.
   960 a 48 kHz con 20 ms), dichiarati al DAW. Ingressi: mono→mono, stereo→stereo (guadagno
   collegato: immagine stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
 - CPU misurata (caso peggiore con tutti i motori 0.2 e lookahead 20 ms, stereo, un core del
-  sistema di sviluppo): ~2,3–3,3 % a 44,1/48 kHz, ~5 % a 96 kHz, ~9–10 % a 192 kHz
-  (`Analysis/Reports/PERF_v0.2.md`). L'analisi dei motori nuovi gira anche quando sono spenti, così
+  sistema di sviluppo): ~2,2–2,7 % a 44,1/48 kHz, ~5 % a 96 kHz, ~9–10 % a 192 kHz
+  (`Analysis/Reports/PERF_v0.2.1.md`; il tracker di pitch della 0.2.1 non cambia il costo oltre la
+  dispersione delle misure). L'analisi dei motori nuovi gira anche quando sono spenti, così
   attivarli è immediato.
 - Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
   anche con tutti i motori 0.2 e il lookahead attivi).

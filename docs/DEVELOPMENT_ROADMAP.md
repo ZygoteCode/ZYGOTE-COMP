@@ -98,6 +98,12 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
 - [x] Confronto a parità di lavoro con compressori convenzionali e ablazione (M10_REPORT).
 - [x] Parametri (39), GUI a pagine, preset (16 nuovi + decisione esplicita su tutti i 123
       esistenti), migrazione delle sessioni v0.1.
+- [x] v0.2.1 — riconoscimento dello sforzo: pitch (YIN) come secondo indizio nel parlato, livello
+      del guadagno sui nuclei, riferimenti che accettano più in fretta un passaggio con evidenza di
+      sforzo; perdita di sforzo 15 / 7 / 15 % (v0.2.0: 21 / 27 / 36 %), distanza invariata entro
+      0,6 dB sul cardioide (M10_REPORT, DSP_MATHEMATICS §12).
+- [ ] Medie lente più rapide senza perdere precisione (oggi 2 s di nuclei, 6–7 s di parlato): il
+      limite che resta per i cambi di sforzo brevi (−5 dB: 15–23 %).
 - [ ] Taratura su registrazioni reali di parlato e canto, in stanze reali; test di ascolto.
 
 ## Piano di implementazione prioritizzato
