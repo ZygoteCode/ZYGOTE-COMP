@@ -1,0 +1,105 @@
+"""Effort guard on real voices (VocalSet, CC BY 4.0; local copy, never committed).
+
+For each singer: five forte long tones (a e i o u, 2 s each, twice) establish the close reference;
+then either
+  EFFORT   the five pianissimo long tones of the same vowels (a real change of vocal effort), or
+  LEVEL    the five forte tones again, attenuated by the measured forte -> pp level difference
+           (the level drop of a talker moving away from an omni microphone, without its timbre),
+over a -70 dBFS noise floor. The distance engine (Distance 100 %, Effort Guard 75 %) should leave the
+first mostly alone and restore the second. Reports the mean distance gain over the second part.
+
+Usage: .venv\\Scripts\\python.exe Analysis\\Python\\run_vocalset_guard.py [--singers N]
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import resample_poly
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from zc.render import render  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+SET = ROOT.parent / "ZYGOTE-TUNE" / "Research" / "Datasets" / "VocalSet" / "extracted" / "FULL"
+FS = 48000.0
+
+
+def load(path: Path) -> np.ndarray:
+    fs, x = wavfile.read(path)
+    x = x.astype(np.float64) / (32768.0 if x.dtype == np.int16 else 1.0)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    if int(fs) != int(FS):
+        x = resample_poly(x, 160, 147) if int(fs) == 44100 else x
+    return x
+
+
+def middle(x: np.ndarray, seconds: float) -> np.ndarray:
+    """The loudest `seconds` of a long tone (its sustained part), with 20 ms fades."""
+    n = int(seconds * FS)
+    if x.size <= n:
+        y = x.copy()
+    else:
+        env = np.convolve(x ** 2, np.ones(4800) / 4800, mode="same")
+        c = int(np.argmax(np.convolve(env, np.ones(n) / n, mode="same")))
+        a = int(np.clip(c - n // 2, 0, x.size - n))
+        y = x[a:a + n].copy()
+    f = int(0.02 * FS)
+    w = 0.5 - 0.5 * np.cos(np.pi * np.arange(f) / f)
+    y[:f] *= w
+    y[-f:] *= w[::-1]
+    return y
+
+
+def level_db(x: np.ndarray) -> float:
+    return 10 * np.log10(np.mean(x ** 2) + 1e-20)
+
+
+def main():
+    singers = sorted(p.name for p in SET.iterdir() if p.is_dir())
+    if "--singers" in sys.argv:
+        singers = singers[: int(sys.argv[sys.argv.index("--singers") + 1])]
+    gap = np.zeros(int(0.25 * FS))
+    rows = []
+    for s in singers:
+        tag = s[0] + s[len(s.rstrip("0123456789")):]
+        forte, pp = [], []
+        for v in "aeiou":
+            f = SET / s / "long_tones" / "forte" / f"{tag}_long_forte_{v}.wav"
+            p = SET / s / "long_tones" / "pp" / f"{tag}_long_pp_{v}.wav"
+            if not (f.exists() and p.exists()):
+                break
+            forte.append(middle(load(f), 2.0))
+            pp.append(middle(load(p), 2.0))
+        if len(forte) < 5:
+            continue
+        drop = np.median([level_db(a) - level_db(b) for a, b in zip(forte, pp)])
+        ref = np.concatenate([np.concatenate([t, gap]) for t in forte + forte])
+        effort = np.concatenate([np.concatenate([t, gap]) for t in pp])
+        level = np.concatenate([np.concatenate([t * 10 ** (-drop / 20), gap]) for t in forte])
+        peak = max(np.max(np.abs(ref)), 1e-9)
+        res = {}
+        for name, tail in (("effort", effort), ("level", level)):
+            x = np.concatenate([ref, tail]) / peak * 10 ** (-6 / 20)
+            rng = np.random.default_rng(1)
+            x = x + rng.normal(0, 10 ** (-70 / 20), x.size)
+            out = render("avda", x[None, :], FS, dict(defaults="Studio", distance=1.0, distanceGuard=0.75, lift=0.0))
+            g = out.column("distance_gain")
+            a = ref.size + int(2.0 * FS)
+            res[name] = float(np.mean(g[a:]))
+            res[name + "_eps"] = float(np.mean(out.column("distance_effort")[a:]))
+        rows.append((s, drop, res))
+        print(f"{s:9s} forte->pp {drop:5.1f} dB | gain: effort {res['effort']:5.2f} dB (evidence {res['effort_eps']:.2f}),"
+              f" level-only {res['level']:5.2f} dB (evidence {res['level_eps']:.2f})")
+    if rows:
+        e = np.array([r[2]["effort"] for r in rows]); lv = np.array([r[2]["level"] for r in rows]); d = np.array([r[1] for r in rows])
+        print(f"\n{len(rows)} singers, forte->pp drop median {np.median(d):.1f} dB")
+        print(f"  mean distance gain: effort {np.mean(e):.2f} dB (median {np.median(e):.2f}), level-only {np.mean(lv):.2f} dB (median {np.median(lv):.2f})")
+        print(f"  fraction of the drop undone: effort {np.median(e / d) * 100:.0f} %, level-only {np.median(lv / d) * 100:.0f} %")
+
+
+if __name__ == "__main__":
+    main()

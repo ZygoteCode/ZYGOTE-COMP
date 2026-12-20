@@ -68,6 +68,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     syllableEngine.prepare (fs);
     distanceEngine.prepare (fs);
     pitchTracker.prepare (fs);
+    formantTracker.prepare (fs);
     breathEngine.prepare (fs);
     roomEngine.prepare (fs, kMaxChannels);
     roomT60.prepare (fs);
@@ -169,6 +170,7 @@ void AvdaProcessor::reset() noexcept
     syllableEngine.reset();
     distanceEngine.reset(); // keeps a pinned (learned) reference
     pitchTracker.reset();
+    formantTracker.reset();
     breathEngine.reset();
     roomEngine.reset();
     roomT60.reset();
@@ -528,6 +530,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         }
         pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pK *= invC;
         pitchTracker.push (xMono * invC, sampleCounter - 1);
+        formantTracker.push (xMono * invC, sampleCounter - 1);
         roomT60.push (xMono * invC); // the room is estimated on the original signal
 
         const double lVlfF = powerToDb (eVlfFast.process (pVlf));
@@ -564,7 +567,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         // The distance cues need clean vowels: a fricative over a vowel would read as a brighter voice.
         const double clearlyVoiced = smoothstep (lBodySyl - lHiSyl, 3.0, 9.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
         distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lLoud, lHiSyl, lBodySyl, lBodySyl, pm.floorDb,
-                                  syllableEngine.inNucleus(), pitchTracker.f0(), pitchTracker.periodicity() },
+                                  syllableEngine.inNucleus(), formantTracker.vowelCell(), pitchTracker.f0(),
+                                  pitchTracker.periodicity() },
                                 distanceConfig);
         const double gDist = distanceEngine.gainDb();
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;

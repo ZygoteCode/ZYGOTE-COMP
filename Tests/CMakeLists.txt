@@ -18,6 +18,7 @@ add_executable(zygote_tests
     Unit/RoomTests.cpp
     Unit/LoudnessTests.cpp
     Unit/DeliveryTests.cpp
+    Unit/FormantTrackerTests.cpp
 )
 target_include_directories(zygote_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zygote_tests PRIVATE zygote_dsp Catch2::Catch2WithMain)

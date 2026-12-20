@@ -176,6 +176,7 @@ private:
     DistanceCompensator::Config distanceConfig {};
     OnePole eBodySyl, eHiSyl;   // 15 ms vocalic / HF envelopes for nucleus detection
     PitchTracker pitchTracker;  // YIN F0 and periodicity (effort cue of the distance engine)
+    FormantTracker formantTracker; // F1 / F2 vowel cells (vowel normalisation of the distance cues)
     BreathControl breathEngine; // breath attenuation demand (DSP_MATHEMATICS 14)
     OnePole eLoudness;          // 10 ms K-weighted short-term loudness proxy
     double appliedToneDb = 0.0;

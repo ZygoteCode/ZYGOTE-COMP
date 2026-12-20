@@ -454,9 +454,15 @@ TEST_CASE ("Distance compensation leaves most of a vocal-effort drop alone", "[d
     const auto s0 = (std::size_t) (8.0 * kFs), s1 = (std::size_t) (11.0 * kFs);
     const double inDiff = voicedLevel (x, x, c0, c1) - voicedLevel (x, x, s0, s1);
     const double outDiff = voicedLevel (r.out[0], x, c0, c1) - voicedLevel (r.out[0], x, s0, s1);
-    INFO ("input loud-soft " << inDiff << " dB, output loud-soft " << outDiff << " dB");
+    // The softer passage is recognised as effort; once the references have accepted it as the new
+    // normal (v0.3: faster with vowel-normalised cues) the evidence returns to 0, so the test looks
+    // at its peak during the passage.
+    float peakEvidence = 0.0f;
+    for (std::size_t i = (std::size_t) (5.0 * kFs); i < s1; ++i)
+        peakEvidence = std::max (peakEvidence, tel (r, i, kTelDistanceEffort));
+    INFO ("input loud-soft " << inDiff << " dB, output loud-soft " << outDiff << " dB, peak effort evidence " << peakEvidence);
     CHECK (outDiff > 0.6 * inDiff);
-    CHECK (tel (r, s1 - 1, kTelDistanceEffort) > 0.6f);
+    CHECK (peakEvidence > 0.6f);
 
     auto p = distanceOnly();
     p.distanceGuard = 0.0; // no protection: behaves as a plain upward leveler towards the reference

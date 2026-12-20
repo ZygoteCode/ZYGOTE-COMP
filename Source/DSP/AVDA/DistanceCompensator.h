@@ -2,8 +2,10 @@
 
 #include "DSP/Core/MinStatistics.h"
 #include "DSP/Core/OnePole.h"
+#include "DSP/Spectral/FormantTracker.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace zygote::dsp
@@ -34,6 +36,21 @@ namespace zygote::dsp
                    in the Singing mode, where F0 follows the melody.
       depth   M    peak-to-valley range of the vocalic envelope (250 ms trackers, 1 s smoothing):
                    secondary room cue that can only reduce the effort evidence.
+
+    Vowel normalisation (v0.3, section 12.8): the tilt of a nucleus depends on the vowel (measured on
+    20 VocalSet singers: the tilt spread across the five vowels is 3.4 dB SD, as large as the effect
+    of 6-10 dB of effort). Each nucleus frame is labelled with a vowel cell (formant tracker, F1 x
+    F2) and its tilt is compared with the talker's own typical tilt for that vowel:
+    T_n = T - o_c, o_c = average of (T - X) over the cell's frames, X = the raw tilt average over
+    all nuclei (tau 4 s); both averages learn only while the references do (weight u, so a distance
+    or effort change does not leak into them); the cell average starts cumulatively and is used
+    after 0.3 s of that vowel. With the vowel spread removed, T and L_s average over
+    kSlowTauS = 0.8 s of nuclei (2 s before), so a change is read about 2.5 times sooner. Tilt
+    frames count only while the high band stands >= 3 dB above its own noise floor (closer, the
+    noise-cleaned level is floor-limited and reads darker). Measured alternatives (M10 quick
+    metrics): normalising the level too made the omni distance residuals 2-3 dB worse; an 8 dB gate
+    removed the softer voice's darker frames, i.e. the effort cue itself (leak up to 46 %); without
+    any gate the omni 8 -> 25 cm residual rose from 3.5 to 6 dB.
 
     References (L_m,ref, L_s,ref, T_ref, P_ref, M_ref) are matched typical values, tracked together
     by one symmetric average (tau 4 s, 0.3 s at the start) with the update weight
@@ -95,6 +112,7 @@ public:
         double vocalicDb;
         double floorDb;
         bool nucleus;          // inside a vocalic nucleus (syllable engine's detector)
+        int vowelCell;         // FormantTracker cell, -1 when unknown
         double f0Hz;           // YIN estimate (held between analyses)
         double periodicity;    // 0..1
     };
@@ -105,7 +123,13 @@ public:
     static constexpr double kLiftedFloorBelowRefDb = 25.0;
     static constexpr double kWarmupS = 0.5;
     static constexpr double kRefTauS = 4.0;
-    static constexpr double kSlowTauS = 2.0;
+    static constexpr double kSlowTauS = 0.8;     // with vowel normalisation (v0.2: 2 s)
+    static constexpr double kPitchTauS = 2.0;    // F0: intonation, not the vowel, dominates its spread
+    static constexpr double kRawTauS = 4.0;      // raw nucleus average X used by the vowel offsets
+    static constexpr double kCellTauS = 2.0;     // vowel offset average, in that vowel's own nucleus time
+    static constexpr double kCellWarmupS = 0.3;
+    static constexpr bool kNormaliseLevel = false;
+    static constexpr double kTiltSnrDb = 3.0;    // high band above its noise floor for a tilt frame
     static constexpr double kMediumTauS = 0.6;
     static constexpr double kLowRunS = 0.6;
     static constexpr double kSlowWarmupS = 0.25;
@@ -122,6 +146,7 @@ public:
         aRef = onePoleCoefficient (kRefTauS, fs);
         aEffort = onePoleCoefficient (0.5, fs);
         aSlow = onePoleCoefficient (kSlowTauS, fs);
+        aPitch = onePoleCoefficient (kPitchTauS, fs);
         aMedium = onePoleCoefficient (kMediumTauS, fs);
         hiFloor.prepare (fs);
         bodyFloor.prepare (fs);
@@ -135,6 +160,9 @@ public:
         levelMed = levelSlow = tilt = pitch = 0.0;
         mediumSeconds = slowSeconds = pitchSeconds = 0.0;
         lowRun = 0.0;
+        rawTilt = rawLevel = rawSeconds = 0.0;
+        cells = {};
+        lastWeight = 1.0;
         hiFloor.reset();
         bodyFloor.reset();
         peakTrack = valleyTrack = depth = 0.0;
@@ -221,14 +249,21 @@ public:
         // have their high band near the noise floor and read brighter than the vowel.
         if (in.nucleus)
         {
-            average (levelMed, in.loudnessDb, mediumSeconds, kMediumTauS, aMedium);
-            const double tiltNow = cleanDb (in.hiDb, nHi) - cleanDb (in.bodyDb, nBody);
+            double tiltNow = cleanDb (in.hiDb, nHi) - cleanDb (in.bodyDb, nBody);
+            double levelNow = in.loudnessDb;
+            normaliseVowel (in.vowelCell, tiltNow, levelNow);
+            average (levelMed, levelNow, mediumSeconds, kMediumTauS, aMedium);
+            // The tilt is measured only while the high band stands clear of its own noise floor:
+            // closer to it the noise-cleaned level is floor-limited and reads darker than the vowel,
+            // which a far, weak voice would turn into false effort evidence (found on the omni
+            // distance corpus once vowel normalisation had made the tilt precise enough to see it).
             const double startS = slowSeconds;
-            average (tilt, tiltNow, slowSeconds, kSlowTauS, aSlow);
+            if (in.hiDb - nHi >= kTiltSnrDb || slowSeconds == 0.0)
+                average (tilt, tiltNow, slowSeconds, kSlowTauS, aSlow);
             slowSeconds = startS;
-            average (levelSlow, in.loudnessDb, slowSeconds, kSlowTauS, aSlow);
+            average (levelSlow, levelNow, slowSeconds, kSlowTauS, aSlow);
             if (in.periodicity >= kMinPeriodicity && in.f0Hz >= 55.0 && in.f0Hz <= 1000.0)
-                average (pitch, 12.0 * std::log2 (in.f0Hz / 100.0), pitchSeconds, kSlowTauS, aSlow);
+                average (pitch, 12.0 * std::log2 (in.f0Hz / 100.0), pitchSeconds, kPitchTauS, aPitch);
         }
 
         if (activeSeconds < kWarmupS || slowSeconds < kSlowWarmupS)
@@ -267,6 +302,7 @@ public:
             const double u = 1.0 - smoothstep (std::max ({ deficitFast, deficitMed, deficitSlow }), 3.0, 6.0)
                                        * (1.0 - clamp01 (cfg.guard) * effortValue);
             const double k = (1.0 - a) * u * (1.0 + kAcceptBoost * clamp01 (cfg.guard) * effortValue);
+            lastWeight = u;
             levelMedRef += k * (levelMed - levelMedRef);
             levelSlowRef += k * (levelSlow - levelSlowRef);
             tiltRef += k * (tilt - tiltRef);
@@ -308,6 +344,44 @@ public:
     [[nodiscard]] bool hasReference() const noexcept { return refsValid; }
 
 private:
+    /** Vowel normalisation (section 12.8): replaces x by x - o_c once the vowel's offset is known.
+        The raw average and the offsets learn only as fast as the references (weight u). */
+    void normaliseVowel (int cell, double& tiltValue, double& levelValue) noexcept
+    {
+        const double rawT = tiltValue, rawL = levelValue;
+        if (rawSeconds == 0.0)
+        {
+            rawTilt = rawT;
+            rawLevel = rawL;
+        }
+        const double aRaw = (rawSeconds < kRawTauS - 0.05) ? std::exp (-1.0 / ((0.05 + rawSeconds) * fs))
+                                                           : std::exp (-1.0 / (kRawTauS * fs));
+        const double kRaw = (1.0 - aRaw) * (rawSeconds < 1.0 ? 1.0 : lastWeight);
+        rawTilt += kRaw * (rawT - rawTilt);
+        rawLevel += kRaw * (rawL - rawLevel);
+        rawSeconds += dt;
+        if (cell < 0 || cell >= FormantTracker::kCells || rawSeconds < 0.5)
+            return;
+        auto& c = cells[(std::size_t) cell];
+        if (c.seconds == 0.0)
+        {
+            c.tilt = rawT - rawTilt;
+            c.level = rawL - rawLevel;
+        }
+        const double aCell = (c.seconds < kCellTauS - 0.05) ? std::exp (-1.0 / ((0.05 + c.seconds) * fs))
+                                                            : std::exp (-1.0 / (kCellTauS * fs));
+        const double kCell = (1.0 - aCell) * (c.seconds < kCellWarmupS ? 1.0 : lastWeight);
+        c.tilt += kCell * ((rawT - rawTilt) - c.tilt);
+        c.level += kCell * ((rawL - rawLevel) - c.level);
+        c.seconds += dt;
+        if (c.seconds >= kCellWarmupS)
+        {
+            tiltValue = rawT - c.tilt;
+            if (kNormaliseLevel)
+                levelValue = rawL - c.level;
+        }
+    }
+
     /** dB-domain average with a cumulative-average start: the first value is taken as is, the
         averaging time then grows to tau. `seconds` counts the samples averaged so far. */
     void average (double& state, double value, double& seconds, double tau, double steadyCoefficient) noexcept
@@ -328,7 +402,13 @@ private:
 
     double fs = 48000.0, dt = 1.0 / 48000.0;
     MinStatistics hiFloor, bodyFloor;
-    double aLevelFast = 0.0, aTracker = 0.0, aDepth = 0.0, aRef = 0.0, aEffort = 0.0, aSlow = 0.0, aMedium = 0.0;
+    double aLevelFast = 0.0, aTracker = 0.0, aDepth = 0.0, aRef = 0.0, aEffort = 0.0, aSlow = 0.0, aMedium = 0.0, aPitch = 0.0;
+    struct VowelCell
+    {
+        double tilt = 0.0, level = 0.0, seconds = 0.0;
+    };
+    std::array<VowelCell, FormantTracker::kCells> cells {};
+    double rawTilt = 0.0, rawLevel = 0.0, rawSeconds = 0.0, lastWeight = 1.0;
     double aRise = 0.0, aFall = 0.0, cachedResponse = -1.0;
 
     double eLevelFast = 0.0;

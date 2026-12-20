@@ -576,6 +576,46 @@ V02 = {
 }
 
 
+# v0.3: breath control, room reduction, delivery loudness. The true-peak switch sets latency and is
+# never stored in presets: turn TRUE PEAK on yourself when you use a loudness target.
+DR = "Delivery and Room"
+add("Podcast Delivery -16 LUFS", DR, "Broadcast", dict(threshold=-28.0, breath=6.0, loudnessTarget="-16 LUFS", truePeakCeiling=-1.0),
+    "Finished podcast voice: even level, quieter breaths and -16 LUFS integrated loudness. Turn TRUE PEAK on for a -1 dBTP ceiling.",
+    "Podcast hosts and guests, stereo masters.", "Steady -16 LUFS output with breaths about 4-5 dB lower.",
+    "The loudness target is reached within about 1 LU on steady speech; heavy limiting at the ceiling can leave it slightly short.")
+add("Podcast Mono File -19 LUFS", DR, "Broadcast", dict(threshold=-28.0, breath=6.0, loudnessTarget="-19 LUFS", truePeakCeiling=-1.0),
+    "Same as Podcast Delivery for a mono file: -19 LUFS mono plays like -16 LUFS stereo (AES TD1004).",
+    "Mono podcast exports.", "Steady -19 LUFS mono output.", "Use only on a mono track or bus.")
+add("Streaming Voice -14 LUFS", DR, "Broadcast", dict(threshold=-30.0, ratio=4.0, breath=5.0, loudnessTarget="-14 LUFS", truePeakCeiling=-1.0),
+    "Voice-over at the -14 LUFS of the main streaming platforms. Turn TRUE PEAK on.",
+    "Voice-over and narration for streaming video and music platforms.", "Dense, consistent -14 LUFS voice.",
+    "Loud targets need firm peak control; dynamic voices are limited more at the ceiling.")
+add("Broadcast R128 -23 LUFS", DR, "Broadcast", dict(threshold=-28.0, breath=4.0, loudnessTarget="-23 LUFS", truePeakCeiling=-1.0),
+    "EBU R128 programme loudness (-23 LUFS, -1 dBTP with TRUE PEAK on).", "Radio and television dialogue.",
+    "-23 LUFS integrated, natural dynamics.", "Check the full programme with a separate R128 meter before delivery.")
+add("Breath Tamer", DR, "Studio", dict(breath=10.0),
+    "Lowers audible breaths by up to 10 dB and leaves the rest of the voice alone.", "Close-miked speech and vocals with loud breaths.",
+    "Breaths several dB quieter; phrasing and consonants untouched.",
+    "Breaths made of narrow-band whistling noise read as voiced and are left alone; LOOKAHEAD 20-40 ms also catches their start.")
+add("Audiobook Breath Control", DR, "Natural", dict(threshold=-28.0, breath=8.0, syllable=0.25, syllableTolerance=1.5, truePeakCeiling=-3.0),
+    "Gentle leveling for long-form narration with quieter breaths and a -3 dBTP ceiling (turn TRUE PEAK on).",
+    "Audiobook and documentary narration.", "Even narration, breaths softened, peaks under -3 dBTP.",
+    "Does not measure or enforce any distributor's RMS specification.")
+add("Singer Breath Softener", DR, "Singing", dict(breath=6.0),
+    "Softens the breaths between sung phrases without touching the notes.", "Lead vocals with prominent breaths.",
+    "Breaths about 4 dB quieter.", "Breathy singing itself has pitch and is not treated as a breath.")
+add("Roomy Interview Rescue", DR, "Broadcast", dict(threshold=-28.0, distance=0.6, distanceGuard=0.75, room=0.5, breath=4.0),
+    "A guest far from the microphone in a live room: level restored and the room tail reduced. Needs LOOKAHEAD 20 ms or more.",
+    "Interviews and panels recorded with one microphone in an untreated room.", "Distant voices closer in level and less roomy.",
+    "Room reduction only works with LOOKAHEAD 20 ms or more and cannot make a far voice fully dry; strong settings can sound processed.")
+add("Lecture Hall Voice", DR, "Natural", dict(threshold=-30.0, distance=0.7, distanceMaxGain=15.0, room=0.6),
+    "Lectures and talks recorded in reverberant halls. Needs LOOKAHEAD 20 ms or more.", "Lectures, sermons, conference talks.",
+    "Clearer, less reverberant speech at a steadier level.", "Long reverberation times (over 1 s) are reduced, not removed.")
+add("Home Office Call", DR, "Broadcast", dict(threshold=-28.0, room=0.3, breath=6.0, syllable=0.2),
+    "Laptop or headset recordings in an untreated home office. Needs LOOKAHEAD 20 ms or more for the room part.",
+    "Video calls, remote podcast guests.", "Less boxy room sound, quieter breaths, steadier level.",
+    "Cannot repair codec artefacts or clipped recordings.")
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
@@ -596,11 +636,12 @@ def main() -> None:
         uses = [label for key, label in (("syllable", "syllable leveling"), ("distance", "distance compensation"))
                 if params[key] > 0.0]
         new_engine = category == SD or name in V02 or any(params[k] > 0.0 for k in ("syllable", "distance"))
+        v03 = category == DR or params["breath"] > 0.0 or params["room"] > 0.0 or params["loudnessTarget"] != "Off"
         if uses and category != SD:
             desc = desc + " Also uses " + " and ".join(uses) + " (v0.2)."
         doc = {"schema": "zygote-comp-preset", "schemaVersion": 1, "name": name, "category": category,
                "description": desc, "intendedSource": source, "intendedResult": result, "limitations": limits,
-               "author": "ZYGOTE COMP Factory", "version": "1.1.0" if new_engine else "1.0.0",
+               "author": "ZYGOTE COMP Factory", "version": "1.2.0" if v03 else ("1.1.0" if new_engine else "1.0.0"),
                "parameters": dict(sorted(params.items()))}
         folder = OUT / slug(category)
         folder.mkdir(parents=True, exist_ok=True)
