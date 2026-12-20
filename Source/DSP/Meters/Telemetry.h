@@ -36,6 +36,8 @@ enum TelemetryColumn : int
     kTelDistancePitchDrop,// semitones, pitch reference minus pitch (positive = lower than the reference)
     kTelBreath,          // 0..1, breath confidence
     kTelGrBreath,        // dB, breath attenuation applied to the audio (after the global Amount)
+    kTelRoomSuppression, // dB, mean attenuation of the room reduction (energy-weighted, last STFT frame)
+    kTelRoomT60,         // s, estimated reverberation time
     kTelNumColumns
 };
 
@@ -44,7 +46,8 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
-    "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "breath", "gr_breath"
+    "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "breath", "gr_breath",
+    "room_suppression", "room_t60"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */
@@ -83,6 +86,11 @@ struct BlockTelemetry
     // v0.3
     float grBreathMax       = 0.0f;   // dB, block maximum of the breath attenuation
     float breathConfidence  = 0.0f;   // last sample
+    float roomSuppressionDb = 0.0f;   // mean attenuation of the room reduction (last STFT frame)
+    float roomT60           = 0.5f;   // s, estimated reverberation time
+    float roomT60Confidence = 0.0f;
+    bool  roomActive        = false;  // the room reduction is in the audio path
+    bool  roomAvailable     = false;  // the lookahead is long enough for it
 };
 
 } // namespace zygote::dsp

@@ -29,6 +29,7 @@ namespace
     constexpr double kProximityShelfHz = 200.0;
     constexpr double kProximityShelfQ = 0.5;
     constexpr double kLookaheadFadeS = 0.020;
+    constexpr double kRoomFadeS = 0.020;      // crossfade of the room reduction in and out
 
     double slopeFromRatio (double r) noexcept { return 1.0 - 1.0 / std::max (r, 1.0); }
     double ratioFromSlope (double s) noexcept { return 1.0 / (1.0 - std::clamp (s, 0.0, 0.999999)); }
@@ -68,6 +69,10 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     distanceEngine.prepare (fs);
     pitchTracker.prepare (fs);
     breathEngine.prepare (fs);
+    roomEngine.prepare (fs, kMaxChannels);
+    roomT60.prepare (fs);
+    roomLatency = roomEngine.latencySamples();
+    roomFadeStep = 1.0 / (kRoomFadeS * fs);
     for (auto& cs : character)
         cs.prepare (fs);
 
@@ -128,6 +133,7 @@ void AvdaProcessor::reset() noexcept
         s.proximityShelf.setParameters (kProximityShelfHz, kProximityShelfQ, 0.0, fs);
         s.proximityShelf.reset();
         s.dRaw.reset(); s.dIn.reset(); s.dSib.reset(); s.dLo.reset();
+        s.sibRoom.reset(); s.loRoom.reset();
     }
     updateFilters (true);
     appliedToneDb = 0.0;
@@ -146,6 +152,11 @@ void AvdaProcessor::reset() noexcept
     distanceEngine.reset(); // keeps a pinned (learned) reference
     pitchTracker.reset();
     breathEngine.reset();
+    roomEngine.reset();
+    roomT60.reset();
+    roomState = RoomState::Off;
+    roomFade = 0.0;
+    roomWarmup = 0;
     holdBroadband.reset();
     holdSibilance.reset();
     holdPlosive.reset();
@@ -271,6 +282,7 @@ void AvdaProcessor::applyTargetsToSmoothers() noexcept
     sibFreqLog2.target     = std::log2 (target.sibilanceFreqHz);
     plosiveFreqLog2.target = std::log2 (target.plosiveFreqHz);
     hpfFreqLog2.target     = std::log2 (target.sidechainHpfHz);
+    roomAmount.target      = target.room;
 
     const auto& s = strategyTarget;
     sPeakSlope.target   = slopeFromRatio (s.peakRatio);
@@ -294,7 +306,7 @@ void AvdaProcessor::snapSmoothers() noexcept
     for (Smoothed* s : { &threshold, &slope, &knee, &ceiling, &amount, &articulation, &sibilance, &deEss, &plosive,
                          &plosiveCut, &phraseMemory, &liftMax, &sibFreqLog2, &plosiveFreqLog2, &hpfFreqLog2,
                          &sPeakSlope, &sPeakKnee, &sAllowance, &sMaskWeight, &sRelief, &sReliefMax, &sSafety, &sFreeze,
-                         &sDensityBeta, &sLiftAlpha, &sMemoryGate, &fetDrive, &transformerDrive })
+                         &sDensityBeta, &sLiftAlpha, &sMemoryGate, &fetDrive, &transformerDrive, &roomAmount })
         s->snap();
     gIn = gInTarget;
     gOut = gOutTarget;
@@ -310,13 +322,19 @@ void AvdaProcessor::updateFilters (bool force) noexcept
     if (force || std::abs (fSib - appliedSibFreq) > 1.0e-3 * fSib)
     {
         for (auto& s : ch)
+        {
             s.sib.setParameters (fSib, kSibQ, fs);
+            s.sibRoom.setParameters (fSib, kSibQ, fs);
+        }
         appliedSibFreq = fSib;
     }
     if (force || std::abs (fLo - appliedPlosiveFreq) > 1.0e-3 * fLo)
     {
         for (auto& s : ch)
+        {
             s.lo.setParameters (fLo, kButterworthQ, fs);
+            s.loRoom.setParameters (fLo, kButterworthQ, fs);
+        }
         appliedPlosiveFreq = fLo;
     }
     if (force || std::abs (fHpf - appliedHpfFreq) > 1.0e-3 * fHpf)
@@ -348,8 +366,10 @@ void AvdaProcessor::controlTick() noexcept
     for (Smoothed* s : { &threshold, &slope, &knee, &ceiling, &amount, &articulation, &sibilance, &deEss, &plosive,
                          &plosiveCut, &phraseMemory, &liftMax, &sibFreqLog2, &plosiveFreqLog2, &hpfFreqLog2,
                          &sPeakSlope, &sPeakKnee, &sAllowance, &sMaskWeight, &sRelief, &sReliefMax, &sSafety, &sFreeze,
-                         &sDensityBeta, &sLiftAlpha, &sMemoryGate, &fetDrive, &transformerDrive })
+                         &sDensityBeta, &sLiftAlpha, &sMemoryGate, &fetDrive, &transformerDrive, &roomAmount })
         s->step (aParam);
+    roomEngine.setAmount (roomAmount.current * amount.current);
+    roomEngine.setT60 (roomT60.t60Seconds());
 
     updateFilters (false);
 
@@ -477,6 +497,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         }
         pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pK *= invC;
         pitchTracker.push (xMono * invC, sampleCounter - 1);
+        roomT60.push (xMono * invC); // the room is estimated on the original signal
 
         const double lVlfF = powerToDb (eVlfFast.process (pVlf));
         const double lVlfS = powerToDb (eVlfSlow.process (pVlf));
@@ -621,6 +642,61 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             s.dIn.push (x[c]);
             s.dSib.push (sib[c]);
             s.dLo.push (dLo[c]);
+        }
+
+        // 7a. Room reduction (DSP_MATHEMATICS 15): the STFT stage reads the input L samples earlier
+        // than the audio path (L = its latency), so its output is aligned with the lookahead; the
+        // split-band cuts are then rebuilt from the room-reduced signal. Engages after a warm-up and
+        // crossfades in and out over 20 ms; while it is off the path is exactly the plain one.
+        const bool roomWanted = roomLatency > 0 && lookahead >= roomLatency && lookaheadFade >= 1.0
+                                && frozenGrDb < 0.0 && roomAmount.current * a > 1.0e-6;
+        if (roomState == RoomState::Off && roomWanted)
+        {
+            roomEngine.reset();
+            for (auto& s : ch)
+            {
+                s.sibRoom.reset();
+                s.loRoom.reset();
+            }
+            roomState = RoomState::Warming;
+            roomWarmup = 2 * roomLatency;
+        }
+        double yRoom[kMaxChannels] {};
+        if (roomState != RoomState::Off)
+        {
+            double frame[kMaxChannels] {};
+            for (int c = 0; c < C; ++c)
+                frame[c] = ch[(std::size_t) c].dIn.read (lookahead - roomLatency);
+            roomEngine.process (frame, C);
+            for (int c = 0; c < C; ++c)
+            {
+                auto& s = ch[(std::size_t) c];
+                const double sibR = s.sibRoom.process (frame[c]).bpNormalised;
+                const double loR = frame[c] - s.loRoom.process (frame[c]).hp;
+                yRoom[c] = frame[c] - cutSib * sibR - cutLo * loR;
+            }
+            if (roomState == RoomState::Warming)
+            {
+                if (! roomWanted)
+                    roomState = RoomState::Off;
+                else if (--roomWarmup <= 0)
+                    roomState = RoomState::On;
+            }
+            else if (roomWanted)
+            {
+                roomFade = std::min (1.0, roomFade + roomFadeStep);
+            }
+            else
+            {
+                roomFade = std::max (0.0, roomFade - roomFadeStep);
+                if (roomFade <= 0.0)
+                    roomState = RoomState::Off;
+            }
+        }
+
+        for (int c = 0; c < C; ++c)
+        {
+            auto& s = ch[(std::size_t) c];
             double uA = u[c], xA = x[c], sibA = sib[c], loA = dLo[c];
             if (delayed)
             {
@@ -629,8 +705,11 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                 sibA = readDelayed (s.dSib);
                 loA = readDelayed (s.dLo);
             }
+            double yCut = xA - cutSib * sibA - cutLo * loA;
+            if (roomFade > 0.0)
+                yCut += roomFade * (yRoom[c] - yCut);
             // Proximity restoration shelf: exact identity at 0 dB.
-            const double yPre = s.proximityShelf.process (xA - cutSib * sibA - cutLo * loA);
+            const double yPre = s.proximityShelf.process (yCut);
             double y = gBroadband * yPre;
             if (autoGainOn)
             {
@@ -715,6 +794,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             const double pitchRef = distanceEngine.pitchReferenceSemitones();
             r[kTelDistancePitchDrop] = std::isfinite (pitchRef) ? (float) (pitchRef - distanceEngine.pitchSemitones()) : 0.0f;
             r[kTelBreath]           = (float) breathEngine.confidence();
+            r[kTelRoomSuppression]  = (float) (roomFade * roomEngine.meanSuppressionDb());
+            r[kTelRoomT60]          = (float) roomT60.t60Seconds();
             r[kTelGrBreath]         = (float) (frozenGrDb >= 0.0 ? 0.0 : a * breathAudioDb);
         }
 
@@ -751,6 +832,11 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.distanceDeficitDb = (float) distanceEngine.deficitDb();
     block.distancePinned    = distanceEngine.isPinned();
     block.breathConfidence  = (float) breathEngine.confidence();
+    block.roomSuppressionDb = (float) (roomFade * roomEngine.meanSuppressionDb());
+    block.roomT60           = (float) roomT60.t60Seconds();
+    block.roomT60Confidence = (float) roomT60.confidence();
+    block.roomActive        = roomFade > 0.0;
+    block.roomAvailable     = roomLatency > 0 && lookahead >= roomLatency;
 }
 
 } // namespace zygote::dsp

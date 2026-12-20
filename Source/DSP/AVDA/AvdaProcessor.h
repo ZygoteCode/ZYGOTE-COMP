@@ -10,7 +10,9 @@
 #include "DSP/AVDA/VoiceAnalyzer.h"
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Meters/Telemetry.h"
+#include "DSP/Spectral/LateReverbSuppressor.h"
 #include "DSP/Spectral/PitchTracker.h"
+#include "DSP/Spectral/ReverbTimeEstimator.h"
 #include "DSP/Spectral/Svf.h"
 
 #include <array>
@@ -54,6 +56,8 @@ public:
     void resetVoiceStatistics() noexcept { analyzer.reset(); }
     /** Current processing latency (the lookahead), in samples. */
     [[nodiscard]] int getLatencySamples() const noexcept { return lookahead; }
+    /** Lookahead (samples) the room reduction needs: its STFT latency. */
+    [[nodiscard]] int getRoomLatencySamples() const noexcept { return roomLatency; }
 
     /** Distance compensation references (audio thread only; the plugin relays requests). */
     bool learnDistanceReference() noexcept { return distanceEngine.learnReference(); }
@@ -90,6 +94,8 @@ private:
         LowShelf proximityShelf;
         // Lookahead: the audio path reads delayed copies of the analysed signals.
         DelayLine dRaw, dIn, dSib, dLo;
+        // Split bands of the room-reduced audio (the analysis bands belong to the original signal).
+        Svf sibRoom, loRoom;
     };
 
     void controlTick() noexcept;
@@ -172,6 +178,16 @@ private:
     int maxLookahead = 0, lookahead = 0, lookaheadFrom = 0;
     double lookaheadFade = 1.0, lookaheadFadeStep = 0.0;
     HoldAverage holdBroadband, holdSibilance, holdPlosive, holdBreath;
+
+    // Room (late-reverberation) reduction, DSP_MATHEMATICS 15: an STFT stage inside the lookahead
+    // of the audio path (it needs lookahead >= its latency); the analysis keeps the original signal.
+    enum class RoomState : std::uint8_t { Off, Warming, On };
+    LateReverbSuppressor roomEngine;
+    ReverbTimeEstimator roomT60;
+    Smoothed roomAmount;
+    RoomState roomState = RoomState::Off;
+    int roomLatency = 0, roomWarmup = 0;
+    double roomFade = 0.0, roomFadeStep = 0.0;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;

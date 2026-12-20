@@ -14,6 +14,8 @@ add_executable(zygote_tests
     Unit/SyllableDistanceTests.cpp
     Unit/PitchTrackerTests.cpp
     Unit/BreathTests.cpp
+    Unit/DereverbTests.cpp
+    Unit/RoomTests.cpp
 )
 target_include_directories(zygote_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zygote_tests PRIVATE zygote_dsp Catch2::Catch2WithMain)
@@ -26,12 +28,8 @@ catch_discover_tests(zygote_tests DISCOVERY_MODE PRE_TEST)
 #  link, so a half-edited library source never blocks them). Merged into zygote_tests when the
 #  components are integrated.
 # ------------------------------------------------------------------------------
-foreach(module loudness dereverb)
-    if (module STREQUAL "loudness")
-        set(module_source Unit/LoudnessTests.cpp)
-    else()
-        set(module_source Unit/DereverbTests.cpp)
-    endif()
+foreach(module loudness)
+    set(module_source Unit/LoudnessTests.cpp)
     add_executable(zygote_tests_${module} Support/AllocationCounter.cpp ${module_source})
     target_include_directories(zygote_tests_${module} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/Source")
     target_compile_features(zygote_tests_${module} PRIVATE cxx_std_20)
