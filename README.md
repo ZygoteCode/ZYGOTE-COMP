@@ -55,8 +55,9 @@ machine-learning dependency.
 - **Distance compensation**: restores the level (and optionally the lost proximity-effect low end)
   of a voice that moved away, while changes of vocal effort — recognised by the darker spectral
   tilt and, in speech, the lower pitch of a softer voice — are largely left alone. Since 0.3 each
-  vowel's tilt is compared with the talker's own tilt for that vowel, so an effort change is read in
-  about 1.5 s of speech instead of 6–7 s. *LEARN CLOSE* fixes the reference.
+  vowel's tilt is compared with the talker's own tilt for that vowel, which shortens the averaging the
+  recognition needs (measured: drops of 8–12 dB recognised in about 1.5 s, 5 dB in about 4 s). *LEARN
+  CLOSE* fixes the reference.
 - **Room reduction** (new in 0.3): lowers the late reverberation of a distant voice with a
   statistical model and a blind reverberation-time estimate, inside the lookahead (no extra latency).
 - **Breath control** (new in 0.3): lowers audible breaths by up to 20 dB, leaving vowels and

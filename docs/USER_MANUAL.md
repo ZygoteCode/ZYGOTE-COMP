@@ -142,7 +142,8 @@ ridotto è trattato come intenzione e lasciato quasi intatto. Nel modo **Singing
 usato, perché segue la melodia. I cali piccoli (sotto ~5 dB) sono lasciati al leveler: lì timbro e
 tono cambiano troppo poco per distinguere i due casi. Dalla 0.3 il timbro di ogni vocale è confrontato
 con quello tipico *di quella vocale* per il tuo parlante (le vocali hanno timbri diversi fra loro):
-un cambio di sforzo si riconosce in circa un secondo e mezzo di parlato invece di sei o sette.
+servono medie più corte, e un calo di sforzo di 8–12 dB si riconosce in circa un secondo e mezzo, uno
+di 5 dB in circa quattro secondi (misurato sul corpus sintetico).
 
 Pagina **DISTANCE**:
 - **Max Gain** — guadagno massimo che il motore può aggiungere. In ogni caso alza solo una voce
