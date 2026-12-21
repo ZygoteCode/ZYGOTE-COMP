@@ -12,6 +12,7 @@ add_executable(zygote_tests
     Unit/AutoAdaptationTests.cpp
     Unit/CharacterTests.cpp
     Unit/SyllableDistanceTests.cpp
+    Unit/DistanceEngineTests.cpp
     Unit/PitchTrackerTests.cpp
     Unit/BreathTests.cpp
     Unit/DereverbTests.cpp

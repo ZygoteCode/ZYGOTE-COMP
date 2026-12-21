@@ -167,7 +167,7 @@ void ZygoteCompProcessor::publishMeters() noexcept
     {
         publishedLevel.store (dc.levelReferenceDb(), relaxed);
         publishedLevelSlow.store (dc.slowLevelReferenceDb(), relaxed);
-        publishedTilt.store (dc.tiltReferenceDb(), relaxed);
+        publishedTilt.store (dc.pinnedTiltDb(), relaxed);
         publishedDepth.store (dc.depthReferenceDb(), relaxed);
         publishedPitch.store (dc.pitchReferenceSemitones(), relaxed);
     }
@@ -219,7 +219,11 @@ void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
         if (std::isfinite (pitchValue))
             ref.setProperty ("pitch", pitchValue, nullptr);
         ref.setProperty ("levelSlow", restorePending ? restoreLevelSlow.load() : publishedLevelSlow.load(), nullptr);
-        ref.setProperty ("tilt", restorePending ? restoreTilt.load() : publishedTilt.load(), nullptr);
+        // "brightness" (v0.3.1): the tilt against the K-weighted level. Up to v0.3.0 "tilt" held a
+        // different measure (against the 600 Hz band), which cannot be converted.
+        const double tiltValue = restorePending ? restoreTilt.load() : publishedTilt.load();
+        if (std::isfinite (tiltValue))
+            ref.setProperty ("brightness", tiltValue, nullptr);
         ref.setProperty ("depth", restorePending ? restoreDepth.load() : publishedDepth.load(), nullptr);
         tree.appendChild (ref, nullptr);
     }
@@ -257,7 +261,9 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
         restoreLevel.store ((double) ref.getProperty ("levelMedium", ref.getProperty ("levelSlow", ref.getProperty ("level", 0.0))));
         restorePitch.store (ref.hasProperty ("pitch") ? (double) ref.getProperty ("pitch") : std::nan (""));
         restoreLevelSlow.store ((double) ref.getProperty ("levelSlow", ref.getProperty ("level", 0.0)));
-        restoreTilt.store ((double) ref.getProperty ("tilt", 0.0));
+        // Without "brightness" (a session from before v0.3.1) the engine learns the tilt again from the
+        // voice near the pinned level.
+        restoreTilt.store (ref.hasProperty ("brightness") ? (double) ref.getProperty ("brightness") : std::nan (""));
         restoreDepth.store ((double) ref.getProperty ("depth", 0.0));
         distanceCommand.store (kDistanceRestore, std::memory_order_release);
     }

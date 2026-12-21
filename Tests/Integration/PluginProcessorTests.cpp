@@ -334,6 +334,10 @@ TEST_CASE ("A distance reference saved by v0.2.0 is migrated", "[plugin][state]"
     // The v0.2.1 level reference is the vowel-nucleus level: v0.2.0's "levelSlow".
     CHECK_THAT (ref->getDoubleAttribute ("levelMedium"), Catch::Matchers::WithinAbs (-24.0, 1.0e-9));
     CHECK_THAT (ref->getDoubleAttribute ("levelSlow"), Catch::Matchers::WithinAbs (-24.0, 1.0e-9));
-    CHECK_THAT (ref->getDoubleAttribute ("tilt"), Catch::Matchers::WithinAbs (-27.0, 1.0e-9));
-    CHECK_FALSE (ref->hasAttribute ("pitch")); // no pitch reference: the pitch cue stays off until the next Learn
+    CHECK_THAT (ref->getDoubleAttribute ("depth"), Catch::Matchers::WithinAbs (9.0, 1.0e-9));
+    // The tilt of v0.2 and v0.3.0 is another measure: it is not carried over (the engine learns the
+    // new one near the pinned level), and there is no pitch reference until the next Learn.
+    CHECK_FALSE (ref->hasAttribute ("tilt"));
+    CHECK_FALSE (ref->hasAttribute ("brightness"));
+    CHECK_FALSE (ref->hasAttribute ("pitch"));
 }

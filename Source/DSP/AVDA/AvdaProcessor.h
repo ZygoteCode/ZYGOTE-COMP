@@ -95,6 +95,7 @@ private:
     struct ChannelState
     {
         Svf vlf, lo, body, sib, hi, sidechainHpf, peakHpf;
+        Svf brightHp1, brightHp2, brightLp; // 3-8 kHz band of the distance engine's tilt
         Svf kShelfIn, kRlbIn, kShelfOut, kRlbOut;
         LowShelf proximityShelf;
         // Lookahead: the audio path reads delayed copies of the analysed signals.
@@ -175,7 +176,8 @@ private:
     DistanceCompensator distanceEngine;
     DistanceCompensator::Config distanceConfig {};
     OnePole eBodySyl, eHiSyl;   // 15 ms vocalic / HF envelopes for nucleus detection
-    PitchTracker pitchTracker;  // YIN F0 and periodicity (effort cue of the distance engine)
+    OnePole eBrightSyl;         // 15 ms envelope of the 3-8 kHz band (tilt of the distance engine)
+    PitchTracker pitchTracker;  // YIN F0 and periodicity (melody of the distance engine, breaths)
     FormantTracker formantTracker; // F1 / F2 vowel cells (vowel normalisation of the distance cues)
     BreathControl breathEngine; // breath attenuation demand (DSP_MATHEMATICS 14)
     OnePole eLoudness;          // 10 ms K-weighted short-term loudness proxy

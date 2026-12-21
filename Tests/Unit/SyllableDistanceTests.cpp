@@ -637,32 +637,26 @@ TEST_CASE ("All v0.2 engines together: block-size invariant and allocation-free"
     REQUIRE (counter.allocations() == 0);
 }
 
-
-
-
-
-
-TEST_CASE ("A lower pitch with a level drop is read as effort (speech), not in the Singing mode", "[distance][pitch]")
+TEST_CASE ("A lower phrase sung softer is not lifted like a distant voice, in any mode", "[distance][melody]")
 {
-    // 10 dB softer, same spectral tilt, pitch 2.5 semitones lower: only the pitch says "effort".
-    const auto normal = stream (5.0, -12.0, 71);
-    const auto soft = stream (6.0, -22.0, 72, 0.0, -2.5);
-    auto x = concat ({ normal, soft });
-    const auto fl = noiseFloor (x.size(), 73, -75.0);
+    // The level of a voice follows its melody (about 0.8 dB per semitone): nine semitones lower and
+    // 7.2 dB softer is the same voice at the same distance. The same phrase 12 dB below that is far.
+    const auto mode = GENERATE (AvdaMode::Studio, AvdaMode::Singing);
+    const auto high = stream (6.0, -12.0, 71);
+    const auto low = stream (6.0, -19.2, 72, 0.0, -9.0);
+    const auto lowFar = stream (7.0, -31.2, 73, 0.0, -9.0);
+    auto x = concat ({ high, low, lowFar });
+    const auto fl = noiseFloor (x.size(), 74, -80.0);
     for (std::size_t i = 0; i < x.size(); ++i)
         x[i] += fl[i];
-    const auto c0 = (std::size_t) (2.0 * kFs), c1 = (std::size_t) (5.0 * kFs);
-    const auto s0 = (std::size_t) (8.0 * kFs), s1 = (std::size_t) (11.0 * kFs);
-    const double inDiff = voicedLevel (x, x, c0, c1) - voicedLevel (x, x, s0, s1);
-
-    const auto speech = render ({ x }, distanceOnly());
-    const double speechDiff = voicedLevel (speech.out[0], x, c0, c1) - voicedLevel (speech.out[0], x, s0, s1);
-    auto sung = distanceOnly();
-    sung.mode = AvdaMode::Singing; // pitch follows the melody: the pitch cue is off
-    const auto singing = render ({ x }, sung);
-    const double singingDiff = voicedLevel (singing.out[0], x, c0, c1) - voicedLevel (singing.out[0], x, s0, s1);
-    INFO ("input " << inDiff << " dB, speech output " << speechDiff << " dB, singing output " << singingDiff << " dB");
-    CHECK (speechDiff > 0.6 * inDiff);
-    CHECK (singingDiff < speechDiff - 3.0);
-    CHECK (tel (speech, s1 - 1, kTelDistanceEffort) > 0.6f);
+    auto p = distanceOnly();
+    p.mode = mode;
+    const auto r = render ({ x }, p);
+    float lowGain = 0.0f;
+    for (auto i = (std::size_t) (6.5 * kFs); i < (std::size_t) (12.0 * kFs); ++i)
+        lowGain = std::max (lowGain, tel (r, i, kTelDistanceGain));
+    const float farGain = tel (r, x.size() - 1, kTelDistanceGain);
+    INFO ("gain on the low phrase " << lowGain << " dB, on the distant low phrase " << farGain << " dB");
+    CHECK (lowGain < 2.0f);
+    CHECK (farGain > 8.0f);
 }

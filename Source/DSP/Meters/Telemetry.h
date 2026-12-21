@@ -31,10 +31,11 @@ enum TelemetryColumn : int
     kTelDistanceEffort,  // 0..1, vocal-effort evidence of the current level deficit
     kTelDistanceDeficit, // dB, level deficit against the close reference
     kTelDistanceTiltDrop,// dB, tilt reference minus tilt (positive = darker than the reference)
-    kTelDistanceTilt,    // dB, tilt (high band minus body band, noise-cleaned, 2 s)
+    kTelDistanceTilt,    // dB, tilt (3-8 kHz level minus K-weighted level, noise-cleaned, 1 s of nuclei)
     kTelF0,              // Hz, YIN fundamental frequency (held between 10 ms analyses)
     kTelPeriodicity,     // 0..1, YIN periodicity
     kTelDistancePitchDrop,// semitones, pitch reference minus pitch (positive = lower than the reference)
+    kTelDistanceMelodySlope,// dB per semitone, learnt change of level with the melody
     kTelBreath,          // 0..1, breath confidence
     kTelGrBreath,        // dB, breath attenuation applied to the audio (after the global Amount)
     kTelRoomSuppression, // dB, mean attenuation of the room reduction (energy-weighted, last STFT frame)
@@ -50,7 +51,7 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "conf_articulation", "conf_sibilance", "conf_plosive", "activity", "low_level",
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
-    "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "breath", "gr_breath",
+    "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "distance_melody_slope", "breath", "gr_breath",
     "room_suppression", "room_t60", "target_gain", "tp_gr", "momentary"
 };
 

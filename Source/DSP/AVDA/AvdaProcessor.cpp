@@ -12,6 +12,12 @@ namespace
     constexpr double kBodyHz       = 600.0;  // body / voicing band
     constexpr double kBodyQ        = 0.5;
     constexpr double kHiHz         = 3000.0; // articulation band
+    // Tilt band of the distance engine: fourth-order Butterworth high-pass (Q of its two pole pairs)
+    // and second-order low-pass. The steep high-pass keeps the body of a dark vowel out of the band.
+    constexpr double kBrightLowHz  = 3000.0;
+    constexpr double kBrightHighHz = 8000.0;
+    constexpr double kBrightQ1     = 0.54119610014619698440;
+    constexpr double kBrightQ2     = 1.30656296487637652786;
     constexpr double kSibQ         = 0.8;
     constexpr double kKShelfHz     = 1500.0; // K-weighting approximation (auto gain only)
     constexpr double kKShelfGain   = 1.58489319246111348520; // +4 dB
@@ -56,6 +62,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     eShortTerm.setTimeConstant (0.030, fs);
     eBodySyl.setTimeConstant (kSyllableEnvelopeS, fs);
     eHiSyl.setTimeConstant (kSyllableEnvelopeS, fs);
+    eBrightSyl.setTimeConstant (kSyllableEnvelopeS, fs);
     eLoudness.setTimeConstant (kLoudnessS, fs);
 
     phrase.prepare (fs);
@@ -148,6 +155,7 @@ void AvdaProcessor::reset() noexcept
     {
         s.vlf.reset(); s.lo.reset(); s.body.reset(); s.sib.reset(); s.hi.reset(); s.sidechainHpf.reset(); s.peakHpf.reset();
         s.kShelfIn.reset(); s.kRlbIn.reset(); s.kShelfOut.reset(); s.kRlbOut.reset();
+        s.brightHp1.reset(); s.brightHp2.reset(); s.brightLp.reset();
         s.proximityShelf.setParameters (kProximityShelfHz, kProximityShelfQ, 0.0, fs);
         s.proximityShelf.reset();
         s.dRaw.reset(); s.dIn.reset(); s.dSib.reset(); s.dLo.reset();
@@ -159,7 +167,7 @@ void AvdaProcessor::reset() noexcept
 
     eVlfFast.reset(); eBodyFast.reset(); eSibFast.reset(); eHiFast.reset();
     eVlfSlow.reset(); eHiSlow.reset(); eShortTerm.reset();
-    eBodySyl.reset(); eHiSyl.reset(); eLoudness.reset();
+    eBodySyl.reset(); eHiSyl.reset(); eBrightSyl.reset(); eLoudness.reset();
 
     phrase.reset();
     articulationDetector.reset();
@@ -277,7 +285,6 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
     distanceConfig.responseS        = target.distanceResponseS;
     distanceConfig.guard            = target.distanceGuard;
     distanceConfig.proximity        = target.proximityRestore;
-    distanceConfig.usePitch         = target.mode != AvdaMode::Singing; // in singing F0 follows the melody
     if (prepared)
         setLookaheadSamples ((int) std::lround (target.lookaheadMs * 1.0e-3 * fs));
 
@@ -380,6 +387,9 @@ void AvdaProcessor::updateFilters (bool force) noexcept
             s.vlf.setParameters (kVlfHz, kButterworthQ, fs);
             s.body.setParameters (kBodyHz, kBodyQ, fs);
             s.hi.setParameters (kHiHz, kButterworthQ, fs);
+            s.brightHp1.setParameters (kBrightLowHz, kBrightQ1, fs);
+            s.brightHp2.setParameters (kBrightLowHz, kBrightQ2, fs);
+            s.brightLp.setParameters (kBrightHighHz, kButterworthQ, fs);
             s.kShelfIn.setParameters (kKShelfHz, kButterworthQ, fs);
             s.kShelfOut.setParameters (kKShelfHz, kButterworthQ, fs);
             s.kRlbIn.setParameters (kRlbHz, kRlbQ, fs);
@@ -505,7 +515,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         // the low-pass output itself (x - m LP(x)) boosts the region above the cutoff, where the
         // low-pass output is phase-inverted (found by measurement: +1.8 dB at the cutoff for m = 1).
         double u[kMaxChannels] {}, x[kMaxChannels] {}, dLo[kMaxChannels] {}, sib[kMaxChannels] {}, dHi[kMaxChannels] {};
-        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0, pK = 0.0, xMono = 0.0;
+        double pX = 0.0, pVlf = 0.0, pBody = 0.0, pSib = 0.0, pHi = 0.0, pBright = 0.0, pK = 0.0, xMono = 0.0;
         for (int c = 0; c < C; ++c)
         {
             auto& s = ch[(std::size_t) c];
@@ -517,6 +527,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             sib[c]            = s.sib.process (x[c]).bpNormalised;
             const auto hiOut  = s.hi.process (x[c]);
             dHi[c]            = x[c] - hiOut.lp;
+            const double bright = s.brightLp.process (s.brightHp2.process (s.brightHp1.process (x[c]).hp).hp).lp;
             // K-weighting approximation: loudness proxy of the syllable and distance engines and
             // input measurement of the auto gain.
             const double kx = s.kRlbIn.process (x[c] + (kKShelfGain - 1.0) * s.kShelfIn.process (x[c]).hp).hp;
@@ -525,10 +536,11 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             pBody += body * body;
             pSib += sib[c] * sib[c];
             pHi += hiOut.hp * hiOut.hp;
+            pBright += bright * bright;
             pK += kx * kx;
             xMono += x[c];
         }
-        pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pK *= invC;
+        pX *= invC; pVlf *= invC; pBody *= invC; pSib *= invC; pHi *= invC; pBright *= invC; pK *= invC;
         pitchTracker.push (xMono * invC, sampleCounter - 1);
         formantTracker.push (xMono * invC, sampleCounter - 1);
         roomT60.push (xMono * invC); // the room is estimated on the original signal
@@ -542,6 +554,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         const double lSt   = powerToDb (eShortTerm.process (pX));
         const double lBodySyl = powerToDb (eBodySyl.process (pBody));
         const double lHiSyl   = powerToDb (eHiSyl.process (pHi));
+        const double lBright  = powerToDb (eBrightSyl.process (pBright));
         const double lLoud    = powerToDb (eLoudness.process (pK));
 
         //-- 2. phrase memory and event detectors ---------------------------------------------
@@ -566,7 +579,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                                                     syllableConfig);
         // The distance cues need clean vowels: a fricative over a vowel would read as a brighter voice.
         const double clearlyVoiced = smoothstep (lBodySyl - lHiSyl, 3.0, 9.0) * smoothstep (lBodySyl - lVlfF, -10.0, -4.0);
-        distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lLoud, lHiSyl, lBodySyl, lBodySyl, pm.floorDb,
+        distanceEngine.process ({ pm.active, pm.lowLevel, clearlyVoiced, cP, pK, lLoud, lBright, lBodySyl, lSt, pm.floorDb,
                                   syllableEngine.inNucleus(), formantTracker.vowelCell(), pitchTracker.f0(),
                                   pitchTracker.periodicity() },
                                 distanceConfig);
@@ -882,6 +895,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             r[kTelPeriodicity]      = (float) pitchTracker.periodicity();
             const double pitchRef = distanceEngine.pitchReferenceSemitones();
             r[kTelDistancePitchDrop] = std::isfinite (pitchRef) ? (float) (pitchRef - distanceEngine.pitchSemitones()) : 0.0f;
+            r[kTelDistanceMelodySlope] = (float) distanceEngine.melodySlope();
             r[kTelBreath]           = (float) breathEngine.confidence();
             r[kTelRoomSuppression]  = (float) (roomFade * roomEngine.meanSuppressionDb());
             r[kTelRoomT60]          = (float) roomT60.t60Seconds();

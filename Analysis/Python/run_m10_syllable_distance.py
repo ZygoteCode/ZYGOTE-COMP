@@ -298,8 +298,8 @@ def write_report(a, b, c, d, started):
     for key, title, text in (
             ("sforzo", "Cambi di sforzo vocale, solo inclinazione (non devono essere annullati)",
              "Stesso parlante, sempre a 8 cm, che parla più piano di 8 / 12 / 5 dB con l'inclinazione spettrale dello "
-             "sforzo ridotto (0,5 dB di alpha ratio per dB) ma **senza** cambiare il pitch: il caso del canto, dove "
-             "l'indizio di pitch non si usa. *Perdita* = frazione del calo di sforzo annullata dal processore "
+             "sforzo ridotto (0,5 dB di alpha ratio per dB) ma **senza** cambiare il pitch. "
+             "*Perdita* = frazione del calo di sforzo annullata dal processore "
              "(0 % = dinamica espressiva intatta, 100 % = appiattita)."),
             ("sforzo_f0", "Cambi di sforzo vocale, inclinazione e pitch (parlato)",
              "Stesso contenuto, con anche il pitch che scende di 0,25 semitoni per dB (metà del limite basso dei ~5 Hz/dB "
