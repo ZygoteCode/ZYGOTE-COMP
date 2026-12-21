@@ -104,6 +104,10 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
       0,6 dB sul cardioide (M10_REPORT, DSP_MATHEMATICS §12).
 - [ ] Medie lente più rapide senza perdere precisione (oggi 2 s di nuclei, 6–7 s di parlato): il
       limite che resta per i cambi di sforzo brevi (−5 dB: 15–23 %).
+- [x] v0.3.0 (M11) — Breath, Room Reduction (riverbero tardivo dentro il lookahead, T60 cieco), misuratore
+      BS.1770 / R128, target di loudness, limitatore true peak, normalizzazione per vocale dello sforzo
+      (perdita 3 / 10 / 3 %); 149 preset; M11_REPORT; verifica su 20 cantanti veri (VocalSet).
+- [ ] Guardia dello sforzo sulle note lunghe cantate: un calo di solo livello è recuperato solo al 37 %.
 - [ ] Taratura su registrazioni reali di parlato e canto, in stanze reali; test di ascolto.
 
 ## Piano di implementazione prioritizzato

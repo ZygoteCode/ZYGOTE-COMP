@@ -239,3 +239,50 @@ identico (`synthesize_f0_schedule`); dissolvenze della simulazione senza sfumatu
 **Test**: 5 nuovi (81 in totale): tracker di pitch (precisione 1 % a 70–800 Hz e 44,1 / 48 / 96 kHz,
 rumore e silenzio, cambio 120 → 180 Hz), sforzo riconosciuto dal pitch nel parlato e non nel modo
 Singing, migrazione del riferimento di distanza salvato dalla v0.2.0.
+
+## 2026-12-20/21 · v0.3.0 · Respiri, stanza, consegna, sforzo più rapido
+**Richiesta del proprietario**: lavorare su (1) controllo dei respiri e loudness di consegna (meter
+LUFS, target −16 / −14 / −23 LUFS, ceiling true peak sovracampionato), (2) voce lontana con meno stanza
+(riverbero tardivo, T60 stimato alla cieca, deterministico, opzionale, ~10–20 ms), (3) sforzo
+riconosciuto in ~1 s invece di 6–7, con bersaglio i cali di −5 dB.
+
+**Organizzazione**: i due componenti più autonomi (misuratore + limitatore true peak; FFT + stima T60 +
+soppressore) scritti in parallelo da due agenti, ciascuno con il proprio albero di build e un eseguibile
+di test separato, con brief, API e criteri di accettazione; il resto (respiri, integrazione, GUI, preset,
+sforzo) in questa sessione. Il codice degli agenti è stato riletto prima dell'integrazione.
+
+**Implementazione** (DSP_MATHEMATICS §12.8, §14–16): BreathControl; LateReverbSuppressor +
+ReverbTimeEstimator + Fft, nel percorso audio dentro il lookahead; LoudnessMeter, LoudnessTarget,
+TruePeakLimiter nello stadio di consegna; FormantTracker e normalizzazione per vocale dell'inclinazione;
+5 parametri (44), stato versione 3, pagina DELIVERY, manopole Breath e Room; 10 preset (149).
+
+**Errori trovati e corretti** (in ordine, tutti misurati):
+1. *Breath, riferimento sbagliato*: il livello di frase legge ~5 dB sotto le vocali, così i respiri più
+   forti (−16 dB) sembravano parlato e la metà dell'energia dei respiri restava (−0,9 dB a 12 dB di
+   profondità). Riferimento: il livello dei nuclei, finestra S(·; 6, 12). Misurando poi l'energia dei
+   respiri (non solo la media del guadagno: 7,5 dB sui frame ma −3,8 dB in energia) l'attacco sfumato
+   restava fuori: conteggio della durata da ℓ > 0,3 e durata minima 20–50 ms → −5,9…−7,7 dB a 12 dB di
+   profondità, consonanti entro 0,1 dB (M11).
+2. *Breath, materiale di prova*: un respiro fatto di rumore a banda stretta legge periodico al tracker di
+   pitch e non viene toccato (comportamento voluto, documentato); il test usa rumore a banda larga.
+3. *T60 che crollava con il parlante vicino* (aiutante + misura sul corpus M10): con il diretto 20 dB sopra
+   la coda la stima leggeva la caduta del diretto (0,15 s per 0,45 s) e a 80 cm la riduzione non faceva
+   nulla. Percorso a due pendenze (la pendenza tardiva è della stanza) e soglie di regressione allentate:
+   −3 / −2 % con DRR +12 / +20 dB.
+4. *Target di loudness a 0,8–0,9 LU dalla misura BS.1770*: media della potenza sulla sola voce attiva →
+   gating diverso. Sostituito con la loudness BS.1770 gated su finestra mobile; resta ~0,8 LU su materiale
+   che deriva di 2 dB nel minuto (finestra di 20 s), 0,3 LU con il leveler.
+5. *Bypass non esatto con il true peak attivo all'avvio*: lo stadio partiva con riscaldamento e
+   dissolvenza; ora gli stadi accesi al prepare partono subito (come il lookahead).
+6. *NaN nella telemetria* (loudness momentanea non definita): rompeva il confronto bit per bit dei test di
+   invarianza ai blocchi; −120 al posto di NaN.
+7. *Normalizzazione per vocale*: prima versione (inclinazione e livello) → sforzo 1–3 % ma omni 25 cm
+   6,9 dB; isolate le cause (livello normalizzato; frame con la banda alta vicina al rumore, che leggono
+   più scuri), scelta: solo l'inclinazione, frame con la banda alta ≥ 3 dB sopra il suo pavimento.
+8. *Tracker di formanti*: "picco più forte" prendeva la F2 pre-enfatizzata di /u/ per la F1; il
+   passa-basso di quarto ordine lasciava ripiegare le armoniche alte. Picco più basso entro 20 dB e
+   ottavo ordine; bordi delle celle spostati (la F1 di /u/ a F0 180 Hz è stimata +23 %).
+
+**Risultati** (M11_REPORT, M10_REPORT, materiale sintetico salvo VocalSet): breath con −12 dB: respiri −5,9…−7,7 dB a latenza zero, −7,0…−9,6 dB con 40 ms di lookahead (−20 dB: −7,9…−11,8 e −9,4…−14,7 dB), vocali e consonanti entro 0,1 dB; stanza al 100 %: coda dopo le frasi −9,5 / −5,6 / −3,2 dB a 8 / 40 / 80 cm, vocali −0,3…−0,6 dB, T60 stimato 0,37 s per 0,45 s; target −23 / −16 / −14 LUFS → −22,97…−22,98 / −16,10…−16,37 / −14,49…−15,06 LUFS (misura BS.1770 indipendente), true peak −1,00 dBTP in ogni caso; sforzo (M10) 3 / 10 / 3 % solo inclinazione e 5 / 4 / 3 % con il pitch (v0.2.1: 15 / 7 / 15 e 23 / 4 / 7 %), distanza invariata sul cardioide, omni 1,4 / 4,6 / 1,8 dB; 20 cantanti veri (modo Singing): sforzo vero annullato al 4 %, calo di solo livello recuperato al 37 % (la guardia sbaglia verso lo sforzo con le note lunghe su una sola vocale; in modo Studio 27 %, il pitch delle note confonde); CPU caso peggiore con tutti gli stadi ~5,3–7,7 % di un core a 44,1/48 kHz (PERF_v0.3.md). **Errore 9**: la prima versione della prova VocalSet cercava la finestra più forte con una convoluzione diretta da 96 000 campioni (minuti per file): somme cumulative, 4,5 minuti per 20 cantanti.
+
+**Test**: 45 nuovi (126 in totale): breath (3), FFT, stima T60 e soppressore (14, più il parlante vicino), stanza nel processore (3), misuratore BS.1770 / EBU Tech 3341 / 3342, true peak e limitatore (19), consegna nel processore (4), tracker di formanti (2); i test esistenti passano, con il test dello sforzo che guarda il picco dell'evidenza.

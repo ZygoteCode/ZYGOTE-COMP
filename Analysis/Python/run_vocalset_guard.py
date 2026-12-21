@@ -8,7 +8,8 @@ then either
 over a -70 dBFS noise floor. The distance engine (Distance 100 %, Effort Guard 75 %) should leave the
 first mostly alone and restore the second. Reports the mean distance gain over the second part.
 
-Usage: .venv\\Scripts\\python.exe Analysis\\Python\\run_vocalset_guard.py [--singers N]
+Usage: .venv\\Scripts\\python.exe Analysis\\Python\\run_vocalset_guard.py [--singers N] [--mode Singing|Studio]
+(Singing is the mode for sung material: its pitch cue is off, because F0 follows the melody.)
 """
 from __future__ import annotations
 
@@ -43,9 +44,9 @@ def middle(x: np.ndarray, seconds: float) -> np.ndarray:
     if x.size <= n:
         y = x.copy()
     else:
-        env = np.convolve(x ** 2, np.ones(4800) / 4800, mode="same")
-        c = int(np.argmax(np.convolve(env, np.ones(n) / n, mode="same")))
-        a = int(np.clip(c - n // 2, 0, x.size - n))
+        # Window of n samples with the most energy (moving sum by cumulative sums: O(N)).
+        c = np.concatenate([[0.0], np.cumsum(x ** 2)])
+        a = int(np.argmax(c[n:] - c[:-n]))
         y = x[a:a + n].copy()
     f = int(0.02 * FS)
     w = 0.5 - 0.5 * np.cos(np.pi * np.arange(f) / f)
@@ -60,6 +61,7 @@ def level_db(x: np.ndarray) -> float:
 
 def main():
     singers = sorted(p.name for p in SET.iterdir() if p.is_dir())
+    mode = sys.argv[sys.argv.index("--mode") + 1] if "--mode" in sys.argv else "Singing"
     if "--singers" in sys.argv:
         singers = singers[: int(sys.argv[sys.argv.index("--singers") + 1])]
     gap = np.zeros(int(0.25 * FS))
@@ -86,7 +88,7 @@ def main():
             x = np.concatenate([ref, tail]) / peak * 10 ** (-6 / 20)
             rng = np.random.default_rng(1)
             x = x + rng.normal(0, 10 ** (-70 / 20), x.size)
-            out = render("avda", x[None, :], FS, dict(defaults="Studio", distance=1.0, distanceGuard=0.75, lift=0.0))
+            out = render("avda", x[None, :], FS, dict(defaults=mode, distance=1.0, distanceGuard=0.75, lift=0.0))
             g = out.column("distance_gain")
             a = ref.size + int(2.0 * FS)
             res[name] = float(np.mean(g[a:]))
@@ -96,7 +98,7 @@ def main():
               f" level-only {res['level']:5.2f} dB (evidence {res['level_eps']:.2f})")
     if rows:
         e = np.array([r[2]["effort"] for r in rows]); lv = np.array([r[2]["level"] for r in rows]); d = np.array([r[1] for r in rows])
-        print(f"\n{len(rows)} singers, forte->pp drop median {np.median(d):.1f} dB")
+        print(f"\n{len(rows)} singers ({mode} mode), forte->pp drop median {np.median(d):.1f} dB")
         print(f"  mean distance gain: effort {np.mean(e):.2f} dB (median {np.median(e):.2f}), level-only {np.mean(lv):.2f} dB (median {np.median(lv):.2f})")
         print(f"  fraction of the drop undone: effort {np.median(e / d) * 100:.0f} %, level-only {np.median(lv / d) * 100:.0f} %")
 

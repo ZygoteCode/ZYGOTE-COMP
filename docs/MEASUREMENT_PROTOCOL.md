@@ -222,6 +222,28 @@ annullata. Confronto a parità di correzione media vicino/lontano con un compres
 **Limiti del modello**: niente riflessioni precoci, direttività della sorgente o colorazione fuori
 asse; la voce è sintetica (formanti fisse per vocale); i valori assoluti dipendono dal modello.
 
+### 8.1 Respiri, stanza e consegna (M11, v0.3)
+
+Script: `Analysis/Python/run_m11_v03.py` → `Analysis/Reports/M11_REPORT.md` e `generated/m11/results.json`.
+- **Breath**: corpus del §3 (parlato maschile e femminile, canto maschile; respiri etichettati 16–29 dB
+  sotto la frase), elaborazione neutra a parte Breath (0 / 6 / 12 / 20 dB, lookahead 0 / 20 / 40 ms).
+  Metrica per etichetta: variazione del livello della categoria rispetto alle vocali, uscita contro
+  ingresso (respiri, aspirazione, sibilanti, occlusive, fine frase, pause) e variazione assoluta delle
+  vocali.
+- **Room Reduction**: percorso 8 cm → 80 cm → 8 cm → 40 cm del §8 (cardioide, T60 0,45 s, distanza
+  critica 0,8 m, rumore −66 dBFS), LOOKAHEAD 20 ms. Metrica: livello della coda da 30 a 150 ms dopo ogni
+  fine frase relativo alle vocali dello stesso tratto, in ingresso e in uscita (include il rumore, che lo
+  stadio lascia stare); variazione delle vocali; T60 stimato. Le prove su stanze sintetiche (T60 0,3 /
+  0,6 / 1,0 s, DRR 0 / +12 / +20 dB) sono nei test unitari.
+- **Loudness e true peak**: corpus di 90 s, modo Broadcast, target −23 / −16 / −14 LUFS con TRUE PEAK a
+  −1 dBTP; loudness integrata dell'uscita dopo 20 s e true peak misurati con un'implementazione
+  indipendente (`zc/loudness.py`: BS.1770, gating −70 / −10, true peak su ricampionamento 4× con filtro
+  di Kaiser lungo).
+- **Voci vere**: `run_vocalset_effort.py` (indizi di sforzo su 100 coppie *pp* / *forte*) e
+  `run_vocalset_guard.py` (guardia di sforzo del motore: note *forte* di riferimento, poi le note *pp*
+  contro le note *forte* abbassate dello stesso livello) su una copia locale di VocalSet, mai nel
+  repository.
+
 ## 9. Test di ascolto
 
 Scala fattibile per un piccolo gruppo:

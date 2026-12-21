@@ -791,6 +791,61 @@ Verificato (test unitari): $f_0$ entro l'1 % e periodicità > 0,85 per toni armo
 220 / 440 / 800 Hz a 44,1 / 48 / 96 kHz; periodicità media < 0,5 sul rumore e 0 sul silenzio; segue
 un cambio 120 → 180 Hz.
 
+### 12.8 Normalizzazione per vocale (v0.3)
+L'inclinazione di un nucleo dipende dalla vocale: su 20 cantanti di VocalSet (CC BY 4.0, note
+*pianissimo*) la dispersione dell'inclinazione fra le cinque vocali dello stesso cantante è di
+3,4 dB (deviazione standard mediana), quanto l'effetto di 6–10 dB di sforzo; per questo servivano 2 s
+di nuclei (6–7 s di parlato) per leggere un cambio. Ogni frame di nucleo riceve un'**etichetta di
+vocale** dal tracker di formanti e la sua inclinazione si confronta con quella tipica *di quella
+vocale* per questo parlante:
+$$T_n = T - o_c,\qquad o_c = \overline{(T - X)}_c,\qquad X = \overline{T}\ (\tau = 4\ \mathrm{s}\ \text{su tutti i nuclei})$$
+dove $\overline{\,\cdot\,}_c$ è la media sui frame della cella $c$ ($\tau$ = 2 s di tempo di quella
+vocale, avvio cumulativo, usata dopo 0,3 s). $X$ e $o_c$ imparano **solo quanto i riferimenti**
+(peso $u$ del §12.4): un cambio di distanza o di sforzo non entra nelle tabelle delle vocali. Tolta
+la dispersione fra vocali, $T$ e $L_s$ mediano su **0,8 s di nuclei** (prima 2 s): un cambio si legge
+circa 2,5 volte prima. Un frame entra nella media dell'inclinazione solo se la banda alta sta almeno
+3 dB sopra il proprio pavimento di rumore (più vicino il livello ripulito è limitato dal pavimento e
+legge una voce più scura).
+
+**Tracker di formanti** (deterministico): copia decimata a ~8 kHz con passa-basso di ottavo ordine
+a 3,2 kHz (con due sezioni a 3,6 kHz le armoniche alte, ripiegate, nascondevano le formanti basse di
+/u/ e /o/: test), pre-enfasi $1 - 0{,}94z^{-1}$, finestra di Hamming di 25 ms ogni 10 ms,
+predittore lineare di ordine 10 (Levinson–Durbin, finestra di ritardo, rumore bianco 1e-9),
+inviluppo $1/|A(e^{j\omega})|^2$ su 96 frequenze fra 150 Hz e 3,2 kHz. F1 = il picco **più basso**
+fra 200 e 1000 Hz entro 20 dB dal più forte (la prima regola, "il più forte", prendeva la F2
+pre-enfatizzata di /u/ per la F1: test), F2 = il picco più basso analogo sopra
+$\max(F_1 + 250, 700)$ Hz. Celle: F1 in 5 fasce (bordi 400 / 480 / 620 / 780 Hz) × F2 in 5 fasce (1000
+/ 1300 / 1700 / 2100 Hz). Le frequenze delle formanti cambiano poco con lo sforzo (F1 di pochi Hz per
+dB), le loro ampiezze molto: la cella è un'etichetta che sforzo e distanza lasciano stare. Con F0
+alta la predizione lineare è attirata dalle armoniche (F1 di /u/ +23 % a F0 = 180 Hz): conta solo
+che le vocali di un parlante cadano in celle diverse.
+
+**Alternative misurate e scartate** (metriche rapide del corpus M10 durante lo sviluppo, perdita di
+sforzo −5 / −8 / −12 dB e residui omni 40 / 80 / 25 cm): normalizzare anche il livello (omni 2,8 / 7,1 /
+6,9 dB contro 1,4 / 5,0 / 6,0 con la sola inclinazione); nessuna soglia sulla banda alta (omni 25 cm
+6,0 dB); soglia a 8 dB (toglieva i frame più scuri della voce più piana, cioè l'indizio stesso: perdita
+fino al 46 %); medie più corte senza normalizzazione (7 / 11 / 14 %: più veloci ma più rumorose). **Scelta**: perdita 3 / 10 / 3 %
+(solo inclinazione) e 5 / 4 / 3 % (con il pitch), contro 15 / 7 / 15 % e 23 / 4 / 7 % della v0.2.1, con i
+residui di distanza invariati sul cardioide e migliori sull'omni.
+
+**Su voci vere** (VocalSet, 100 coppie *pp* → *forte* di 20 cantanti, script
+`run_vocalset_effort.py`): l'inclinazione sale di 0,62 dB per dB di livello (mediana; stesso segno
+nel 95 % delle coppie), tre volte la pendenza che il motore vedeva sul corpus sintetico (0,2): sulle
+voci vere l'indizio è più forte di quanto la taratura sintetica supponga. H1–H2 scende con lo sforzo
+ma con lo stesso segno solo nel 71 % dei casi, ed è falsato dall'effetto di prossimità dei cardioidi:
+non usato. Il pitch delle note tenute non cambia fra *pp* e *forte* (−0,01 semitoni): nel canto non è
+un indizio, come già previsto (spento nel modo Singing).
+**Guardia sullo sforzo con voci vere** (`run_vocalset_guard.py`, 20 cantanti, modo Singing, Distance
+100 %, Effort Guard 75 %): dopo 20 s di note *forte* di riferimento, le note *pp* (calo mediano 10,2 dB,
+sforzo vero) ricevono un guadagno mediano di 0,4 dB, cioè il **4 %** del calo; le stesse note *forte*
+abbassate dello stesso livello (un calo senza cambio di timbro, come un allontanamento da un omni)
+ricevono un guadagno mediano di 5,5 dB, il **37 %**. Con note lunghe su una sola vocale la guardia
+sbaglia verso "sforzo": la media grezza $X$ (4 s) segue la vocale cantata in quel momento e le tabelle
+delle vocali si imparano meno bene che nel parlato, dove le vocali cambiano ogni 150 ms. Nel modo
+Studio (pitch acceso) lo stesso calo di solo livello è recuperato solo al 27 %: le note tenute hanno
+altezze diverse fra loro, e il pitch legge "sforzo". Per i cantanti che si muovono molto: modo
+Singing, Effort Guard più bassa o LEARN CLOSE.
+
 ## 13. Lookahead opzionale
 $D = \mathrm{round}(t_{LA} f_s)$, $t_{LA} \in \{0, 5, 10, 20, 30, 40\}$ ms, dichiarato all'host
 come latenza. Il percorso audio legge copie ritardate di $x$, $u$ (bypass), $x_s$ e $x_{lo}$ (le
@@ -807,6 +862,83 @@ riproduzione: crossfade di 20 ms fra le due letture ritardate. $D = 0$: identit�
 
 
 ---
+
+## 14. Breath — controllo dei respiri (v0.3)
+Abbassa i respiri udibili fino alla profondità Breath (0–20 dB) e lascia stare parlato, sillabe deboli
+e consonanti. Indizi relativi al parlante (RESEARCH §5: respiri 16–29 dB sotto il parlato, 200–600 ms,
+aperiodici, di solito nelle pause; aspirazione delle occlusive 7–13 dB sotto la vocale per 30–60 ms;
+/s/ e /ʃ/ dominate dalla banda sopra 3 kHz):
+$$\ell = \mathbb 1_{ref}\;S(L_v - L_{st};\,6,12)\;S(L_{st} - L_{fl};\,4,10)\;\big(1 - S(p;\,0{,}35,0{,}65)\big)\;S(V - H;\,-10,-4)\;(1 - c_P)\;S(t_v;\,0{,}02,0{,}06)$$
+con $L_{st}$ livello a 30 ms, $L_v$ livello dei nuclei vocalici del parlante (§12, 2 s di nuclei),
+$L_{fl}$ pavimento di rumore, $p$ periodicità YIN, $V - H$ bilanciamento corpo/acuti, $c_P$ confidenza
+delle plosive, $t_v$ tempo dall'ultimo frame periodico (non un /h/ attaccato a una vocale). Durata:
+$run$ cresce mentre $\ell > 0{,}5$ e cala quattro volte più in fretta;
+$d = S(run;\,0{,}04,0{,}08)\,(1 - S(run;\,0{,}9,1{,}3))$ (più corto è una consonante, più lungo un
+sussurro o un rumore). Domanda $= \mathrm{Breath}\cdot\ell\cdot d$, attacco 10 ms, rilascio 40 ms; passa
+per la stessa media a tenuta $\mathcal H_D$ delle riduzioni (§13): con il lookahead è in posizione quando
+il respiro arriva all'uscita. Applicata dopo il leveler (che nei passaggi di basso livello tiene il
+guadagno) ed esatta ad Amount 0.
+*Tarature trovate misurando* (corpus etichettato): il livello di frase legge ~5 dB sotto le vocali, per
+cui i respiri più forti sembravano parlato; il riferimento è diventato il livello dei nuclei e la finestra
+$S(\cdot;\,6,12)$ (i respiri 16–29 dB sotto la potenza delle vocali stanno 11–24 dB sotto questo
+riferimento, che è una media in dB); durata minima e tempo dall'ultima voce più corti (prima l'attacco
+sfumato dei respiri restava quasi tutto fuori). Un respiro fatto di rumore a banda stretta (un fischio)
+legge periodico e resta com'è: il rivelatore sbaglia dalla parte di non toccare.
+
+## 15. Room Reduction — riduzione del riverbero tardivo (v0.3)
+Fa suonare meno "lontana" una voce che il motore I ha già riportato al livello giusto. Modello
+statistico del riverbero tardivo (Lebart, Boucher & Denbigh 2001): risposta della stanza come rumore a
+decadimento esponenziale $h(t) = b(t)e^{-\delta t}$, $\delta = 3\ln 10/T_{60}$; la coda dopo $T_l$ è la
+coda del segnale sentito $T_l$ prima:
+$$\lambda_{late}(k,l) = e^{-2\delta T_l}\,\lambda_y(k, l - N_l),\qquad G = \max\!\big(G_{min},\ 1 - \lambda_{late}/\lambda_y\big),\qquad G_{min} = 10^{-18\,a/20}$$
+$\lambda_y$ = spettro di potenza lisciato (10 ms, media dei canali), $T_l$ = 64 ms (sopra il limite di
+50 ms di C50/D50, ISO 3382-1: le prime riflessioni restano), $a$ = Room × Amount. Contro il "rumore
+musicale": rapporto fra stime lisciate in frequenza (5 bin), guadagno lisciato in frequenza (3 bin) e
+nel tempo (10 ms) con salita immediata sugli attacchi (+6 dB sulla media del bin); il minimo dopo il
+lisciamento, così $a = 0$ dà esattamente 1. STFT WOLA (radice di Hann, 75 %), N = 512 a 44,1/48 kHz,
+1024 a 88,2/96, 2048 a 176,4/192 (circa 11 ms): latenza N, **assorbita dal lookahead** (lo stadio legge
+l'ingresso N campioni prima del percorso audio e la sua uscita torna allineata). Disponibile con
+LOOKAHEAD ≥ 20 ms; l'analisi (rivelatori, motori) resta sul segnale originale; le componenti dei
+tagli split-band sono ricostruite sul segnale ridotto; ingresso e uscita in dissolvenza di 20 ms.
+Il modello suppone un segnale dominato dal riverbero e abbassa un po' anche il suono stazionario
+diretto: $1 - e^{-2\delta T_l}$, cioè −0,5 / −2,3 / −4,6 dB a $T_{60}$ = 0,3 / 0,6 / 1,0 s (misurato
+−0,47 / −2,22 / −4,39 dB); il leveler a valle ne recupera il livello medio.
+**Stima cieca del $T_{60}$**: banda 300 Hz–4 kHz, energia in frame di 10 ms, pavimento per minimum
+statistics, decadimenti liberi (cadute che non risalgono più di 3 dB), regressione da −5 a −25 dB sotto
+l'inizio fino a pavimento + 7 dB (≥ 6 frame, ≥ 80 ms, ≥ 6 dB, residuo ≤ 1,5 dB), evidenza di stanza
+asciutta dalle cadute rapide fino al pavimento, 25° percentile degli ultimi 24 decadimenti (un suono
+può spegnersi più lentamente della stanza, non più in fretta), lisciatura logaritmica, 0,15–2 s.
+**Decadimenti a due pendenze** (v0.3, trovato misurando): con il parlante vicino la voce diretta cade di
+colpo a ogni fine di frase e la coda della stanza segue molto più in basso; la stima leggeva la caduta
+diretta e scendeva a 0,15 s per una stanza da 0,45 s, così a 80 cm la riduzione non faceva quasi
+nulla. La parte bassa della caduta (da 15 dB sotto l'inizio a pavimento + 6 dB) è ora regredita a parte
+e, se implica un $T_{60}$ più lungo di 1,5 volte, è quella della stanza: con rapporto diretto/riverbero
++12 / +20 dB la stima sbaglia di −3 / −2 % (prima crollava).
+
+## 16. Consegna: loudness, target e true peak (v0.3)
+**Misuratore** (ITU-R BS.1770-4 / EBU R128): pesatura K con i due biquad progettati per ogni frequenza
+di campionamento dai parametri analogici di libebur128 (a 48 kHz riproducono la tabella della norma
+entro 1e-15), $L = -0{,}691 + 10\log_{10}\sum_i z_i$ (pesi di canale 1; un file mono a −19 LUFS suona
+come uno stereo a −16, AES TD1004); momentaneo 400 ms e breve termine 3 s ogni 100 ms; integrato su
+blocchi di 400 ms ogni 100 ms con soglia assoluta −70 LUFS e relativa −10 LU, tramite istogramma a
+0,01 LU che conserva conteggi ed energie (programmi di qualsiasi durata, errore < 0,01 LU); LRA (EBU
+Tech 3342) dai valori a breve termine, soglia relativa −20 LU, 95° − 10° percentile; true peak con
+interpolatore 4× (seno finestrato di Kaiser, β 6, 16 tap per fase, filtro di Nyquist) secondo la regola
+dei fattori della norma. Casi EBU Tech 3341 1–5 entro ±0,1 LU, Tech 3342 esatti.
+**Target**: misura la loudness BS.1770 del segnale *prima* del guadagno su una finestra mobile con
+oblio (τ 20 s, istogramma a 0,1 LU, stesso gating), e porta il guadagno a $\mathrm{target} - L$ (±24 dB)
+a non più di 3 dB/s in salita e 6 dB/s in discesa, solo mentre la voce è attiva (nelle pause e nei
+respiri il guadagno resta fermo e il rumore non si gonfia). Prima versione: media della potenza
+pesata sulla sola voce attiva, a 0,8–0,9 LU dalla misura BS.1770 per via del gating diverso (misurato).
+Ad anello aperto: se il target richiede molta limitazione true-peak il risultato resta un po' sotto.
+**Limitatore true peak**: rivelatore 4× a ogni frequenza di campionamento con vertice della parabola
+sui massimi locali (mai sotto la griglia che un misuratore legge) e una guardia vicino a Nyquist (filtro
+a campana modulato a fs/2: l'interpolatore corto non rappresenta il contenuto oltre 0,40 fs; costa un
+po' di riduzione in più solo su toni forti sopra 0,36 fs); riduzione = $\max(0, TP_{dB} - \mathrm{ceiling})$,
+massimo scorrevole su 2 × 8 campioni e media a tenuta su 1,5 ms (piena riduzione su tutto l'intervallo
+di interpolazione quando il picco arriva), rilascio 80 ms; latenza 28 + W + 8 campioni (108 a 48 kHz,
+2,25 ms) riportata all'host; passaggio esatto (bit per bit) mentre non riduce. Lo stadio è l'ultimo
+prima del bypass, che resta l'ingresso ritardato della stessa latenza.
 
 ## 8. Baseline convenzionali per i confronti
 Implementate in `DSP/Dynamics/BaselineCompressor` con le stesse primitive, così i confronti

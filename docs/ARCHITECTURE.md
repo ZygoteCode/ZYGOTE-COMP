@@ -25,9 +25,10 @@
                                  ▼                                                  ▼
                    ┌──── banda (TPT SVF per canale) ────┐                 percorso audio
                    │ x_lo (LP f_p)   x_b (BP 600 Hz)    │       y = G_bb · ( x − (1−g_s)·x_s − (1−g_lo)·x_lo )
+                   │                                    │       (con Room: x ridotto dall'STFT nel lookahead, §15)
                    │ x_s (BP f_sib)  x_hi (HP 3 kHz)    │                         │
                    └──────────────┬─────────────────────┘                         ▼
-                                  ▼                                        Character (opz.)
+                                  ▼                                  Breath (−dB sui respiri) · Character (opz.)
                      potenze collegate P_β, inviluppi                              │
                                   │                                                 ▼
         ┌──────────────┬──────────┼───────────────┬───────────────┐          Mix dry/wet
@@ -36,13 +37,13 @@
    attività,        ĉ_a          ĉ_s, GR_s     ĉ_p, GR_lo                      Output Gain
    pavimento,          │            │              │                                │
    livello frase,      └────────────┴──── maschere ┘                                ▼
-   densità                          │                                    Bypass crossfade ─► host out
+   densità                          │                                    Loudness Target → True Peak (opz.) → Bypass ─► host out, misuratore BS.1770
         │                           ▼
         │            sidechain composito s_lev, s_pk
         │                     │               │
         ▼                     ▼               ▼
    H Syllable-Synchronous Gain (nuclei, un guadagno per sillaba) ─┐  G_pre = g_syl + g_dist
-   I Distance Compensation (livello, inclinazione, pitch, prof.) ┘  (in dB, prima del leveler)
+   I Distance Compensation (livello, inclinazione per vocale, pitch, prof.) ┘  (in dB, prima del leveler)
         │                     │               │
         ▼                     ▼               ▼
    ┌─────────────── Vocal Leveler ──┐   Peak Control (dominio post-leveler)
@@ -82,11 +83,12 @@ ZYGOTE-COMP/
   Source/
     DSP/                    libreria zygote_dsp
       Core/                 matematica, smoother, denormali, info versione
-      Spectral/             TPT SVF, tracker di pitch YIN (indizio di sforzo, v0.2.1)
+      Spectral/             TPT SVF, pitch YIN (v0.2.1), formanti LPC, FFT, riverbero tardivo e stima T60 (v0.3)
       Envelope/             rivelatori di energia e picco
-      Dynamics/             curve statiche, compressori baseline
+      Dynamics/             curve statiche, compressori baseline, limitatore true peak (v0.3)
       Detectors/            pavimento di rumore, attività, sibilanti, plosive, articolazione
-      AVDA/                 motori A–G, strategie dei modi, processore AVDA
+      AVDA/                 motori A–I, Breath (v0.3), strategie dei modi, processore AVDA
+      Meters/               telemetria, misuratore BS.1770 / R128, target di loudness (v0.3)
       CircuitModels/        colorazione opzionale (Milestone 4)
       Meters/               telemetria per l'interfaccia
     PluginProcessor/  PluginEditor/  Parameters/  Presets/  UI/  Utilities/

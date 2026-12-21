@@ -4,6 +4,69 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.3.0] — 2026-12-21
+
+Breath control, room reduction, delivery loudness and faster effort recognition.
+
+### Added
+- **Breath** (0 to −20 dB): lowers audible breaths and leaves the voice alone. Breaths are recognised
+  relative to the talker — well below the vowels, above the room noise, without pitch, not a sibilant
+  or a pop, not attached to a vowel, longer than a consonant and shorter than a whispered passage — and
+  attenuated after the leveler, through the lookahead hold like every other reduction.
+- **Room Reduction** (DISTANCE page): lowers the late reverberation that makes a distant voice sound far
+  away. Statistical late-reverberation model (Lebart, Boucher & Denbigh 2001) in an STFT that runs inside
+  the lookahead (needs LOOKAHEAD 20 ms or more, adds no latency of its own), with a blind, deterministic
+  reverberation-time estimate (shown on the page) that also reads the room correctly with a close talker.
+- **Delivery** (new DELIVERY page): ITU-R BS.1770-4 / EBU R128 meter (momentary, short-term,
+  integrated, loudness range, true-peak maximum, reset), **Loudness Target** (−23 / −19 / −16 / −14 LUFS,
+  slow gated gain that holds in pauses) and an oversampled **True Peak** limiter with an adjustable
+  ceiling (default −1 dBTP, about 2.3 ms of latency reported to the host).
+- **10 factory presets** in the new *Delivery and Room* category (149 in total). Presets never switch
+  TRUE PEAK, which changes latency (like LOOKAHEAD).
+- Telemetry columns for the new stages; `zygote_ui_snapshot` can render the DELIVERY page.
+- New measurements: M11 report (breath, room, delivery) with an independent BS.1770 implementation,
+  real-voice studies on VocalSet (CC BY 4.0, local copy only).
+- 45 new automated tests (126 in total), including EBU Tech 3341 / 3342 meter cases, true-peak limiter
+  checks against a 32x reference, FFT, reverberation-time estimate and suppression, formant tracker and
+  processor-level breath, room and delivery tests.
+
+### Changed
+- **Faster effort recognition**: the distance engine compares each vowel's spectral tilt with the
+  talker's own typical tilt for that vowel (a linear-prediction formant tracker labels the vowels), so
+  its slow cues average 0.8 s of vowels instead of 2 s.
+- 44 parameters (5 new, all off by default); state version 3. Sessions and presets from 0.1 and 0.2
+  open with every new stage off and sound as saved.
+
+### Measured (synthetic labelled material unless noted)
+- Effort leak of the distance engine (fraction of a deliberate effort drop undone, −5 / −8 / −12 dB,
+  Effort Guard 75 %): 3 / 10 / 3 % on the tilt-only corpus (0.2.1: 15 / 7 / 15 %), 5 / 4 / 3 % with the
+  pitch change of speech (0.2.1: 23 / 4 / 7 %). Distance residuals unchanged on the cardioid (3.3 / 1.9 /
+  7.2 dB at 40 / 25 / 80 cm), better with an omni (1.4 / 4.6 / 1.8 dB, was 1.5 / 4.5 / 3.5).
+- Real singers (VocalSet, 20 singers, Singing mode): a real pp/forte effort change keeps 96 % of its
+  drop (4 % undone); the same notes simply attenuated (a level drop without timbre change) are
+  compensated by 37 % — with long single-vowel notes the guard errs towards effort.
+- Breath 12 dB: breaths −5.9…−7.7 dB at zero latency, −7.0…−9.6 dB with 40 ms lookahead (20 dB: −7.9…−11.8
+  and −9.4…−14.7 dB); vowels, phrase endings, sibilants, aspiration and stop bursts within 0.1 dB.
+- Room Reduction 100 %: room tail after phrases −9.5 / −5.6 / −3.2 dB with the talker at 8 / 40 / 80 cm
+  (at 80 cm the tail sits near the room noise, which is left alone); vowels −0.3…−0.6 dB; synthetic rooms
+  (DRR 0 dB, T60 0.3 / 0.6 / 1.0 s): tails −7.5 / −10.1 / −9.9 dB, voice −0.3 / −1.3 / −2.4 dB; T60 estimate
+  within 10 % (within 3 % with a close talker, which v0.3 development found collapsing to 0.15 s first).
+- Loudness target with TRUE PEAK at −1 dBTP (independent BS.1770 measurement): −22.97…−22.98 LUFS for
+  −23, −16.10…−16.37 for −16, −14.49…−15.06 for −14; true peak −1.00 dBTP in every case.
+- CPU, worst case with every stage on: ~5.3–7.7 % of a core at 44.1/48 kHz (`PERF_v0.3.md`).
+
+### Known limitations
+- Breath: breaths made of narrow-band (whistling) noise read as voiced and are left alone; at high
+  settings the tail of a weak word-initial fricative longer than ~100 ms can be lowered slightly.
+- Room Reduction reduces the room tail but cannot make a far voice dry; it does not remove room noise;
+  strong settings can sound processed; it needs LOOKAHEAD 20 ms or more.
+- The loudness target is open-loop: when the target needs heavy true-peak limiting, the result falls
+  slightly short (for example −15.1 LUFS for −14 on dynamic male speech).
+- CPU with every stage on is about 2.5 times the 0.2.1 cost (5.3–7.7 % of a core at 44.1/48 kHz in the
+  worst case).
+- Everything is still tuned on synthetic material; the effort cues were checked on real singers, not on
+  real speech; listening tests and DAW tests are still to do.
+
 ## [0.2.1] — 2026-12-20
 
 Better recognition of vocal effort in distance compensation.

@@ -7,7 +7,9 @@
 > estratto sono invariati entro 0,01 dB (GR extra sui pop forti +1,15 invece di +1,14 dB), perché
 > questi corpus iniziano con una pausa e ne contengono di frequenti. **Rieseguito con il motore
 > 0.2.1** (indizio di pitch nel motore di distanza, spento in tutte queste configurazioni): tutte le
-> metriche di `metrics.json` identiche a quelle della 0.2.0 (nessun valore diverso). Rigenerazione completa:
+> metriche di `metrics.json` identiche a quelle della 0.2.0 (nessun valore diverso). **Rieseguito con il motore 0.3.0**
+> (Breath, Room Reduction, consegna e normalizzazione per vocale, tutti spenti o inattivi in queste
+> configurazioni): di nuovo identico, nessun valore diverso. Rigenerazione completa:
 > `.venv\Scripts\python.exe Analysis\Python\run_m3_comparison.py` →
 > `Analysis/Reports/generated/m3_comparison/report.md` + `metrics.json` (tutte le metriche, tutti i corpus).
 

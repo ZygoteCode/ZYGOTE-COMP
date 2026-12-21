@@ -800,3 +800,37 @@ basso di Liénard: prudente); $k_e$ = 0,2 (quanto il motore vede davvero); il gu
 sui soli nuclei a 0,6 s invece dell'inviluppo 150/600 ms; deficit sotto ~5 dB lasciati al leveler.
 Formule e misure in DSP_MATHEMATICS §12; risultati in M10. Tutte le tarature vengono da voci
 sintetiche: il corpus reale resta il prossimo passo.
+
+### 8.4 Quarto ciclo (v0.3): respiri, stanza, consegna, sforzo su voci vere
+
+- **Respiri.** Già in §5: 16–29 dB sotto il parlato, 200–600 ms, aperiodici, centro di gravità sotto
+  2 kHz, di solito nelle pause; confusioni attese con /h/, aspirazione (più breve, più forte, acuta),
+  /f θ/ e sussurri (aperiodici ma più lunghi e articolati). Il rivelatore di §14 usa esattamente
+  questi indizi, relativi al parlante; la periodicità viene dal tracker YIN della v0.2.1.
+- **Riverbero tardivo.** Lebart, Boucher & Denbigh (Acta Acustica 87, 2001): modello statistico della
+  risposta della stanza come rumore a decadimento esponenziale, stima della potenza tardiva dallo
+  spettro del segnale ritardato e sottrazione spettrale; T60 stimato alla cieca dai decadimenti liberi
+  (regressione sulla caduta del livello). ISO 3382-1 per il limite early/late (C50, 50 ms) e la
+  valutazione T20 (−5…−25 dB). Gli stimatori deterministici di DRR restano inaffidabili (ACE, §8.2):
+  la riduzione non dipende dal DRR, che il modello assume basso, e per questo abbassa un po' anche il
+  suono stazionario (DSP_MATHEMATICS §15).
+- **Loudness di consegna.** ITU-R BS.1770-4 (pesatura K, gating −70 / −10, true peak sovracampionato),
+  EBU R128 (−23 LUFS, −1 dBTP), EBU Tech 3341 / 3342 (casi di prova del misuratore e LRA), AES
+  TD1004.1.15-10 (podcast −16 LUFS stereo, −19 mono). Le piattaforme di streaming normalizzano intorno
+  a −14 LUFS: il valore è una convenzione d'uso, non una norma.
+- **Sforzo su voci vere (VocalSet, Wilkins et al., ISMIR 2018, CC BY 4.0).** 100 coppie di note
+  tenute *pp* / *forte* di 20 cantanti misurate con le definizioni del motore
+  (`run_vocalset_effort.py`): livello +10,3 dB (mediana); inclinazione +6,1 dB, cioè +0,62 dB per dB,
+  con lo stesso segno nel 95 % delle coppie (in accordo con l'alpha ratio di Sundberg & Nordenberg,
+  0,4–0,7 dB/dB); H1–H2 −3,7 dB ma coerente solo nel 71 % (scartato: dipende dalla vocale e dall'effetto
+  di prossimità); pitch invariato (−0,01 semitoni, note intonate). Dispersione dell'inclinazione fra
+  le cinque vocali dello stesso cantante: 3,4 dB, da cui la normalizzazione per vocale (§12.8). Nelle
+  note *messa di voce* (crescendo–diminuendo su una vocale) l'inclinazione sale di +0,23 dB per dB
+  (77 % positive).
+
+**Scelte del progetto (v0.3):** respiri riconosciuti con indizi relativi e attenuati dopo il leveler;
+riduzione del riverbero tardivo con modello di Lebart dentro il lookahead, T60 stimato con il percorso
+a due pendenze per i parlanti vicini; misuratore BS.1770 completo, target sulla loudness integrata
+mobile con lo stesso gating, limitatore true peak 4× con guardia vicino a Nyquist; normalizzazione per
+vocale dell'inclinazione con un tracker LPC delle formanti. Formule in DSP_MATHEMATICS §12.8 e
+§14–16, misure in M10 e M11.
