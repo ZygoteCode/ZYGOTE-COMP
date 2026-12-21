@@ -9,7 +9,8 @@
 > 0.2.1** (indizio di pitch nel motore di distanza, spento in tutte queste configurazioni): tutte le
 > metriche di `metrics.json` identiche a quelle della 0.2.0 (nessun valore diverso). **Rieseguito con il motore 0.3.0**
 > (Breath, Room Reduction, consegna e normalizzazione per vocale, tutti spenti o inattivi in queste
-> configurazioni): di nuovo identico, nessun valore diverso. Rigenerazione completa:
+> configurazioni): di nuovo identico, nessun valore diverso. **Anche con il motore 0.3.1** (distanza ritarata
+> su voci vere, spenta in queste configurazioni): nessun valore diverso. Rigenerazione completa:
 > `.venv\Scripts\python.exe Analysis\Python\run_m3_comparison.py` →
 > `Analysis/Reports/generated/m3_comparison/report.md` + `metrics.json` (tutte le metriche, tutti i corpus).
 

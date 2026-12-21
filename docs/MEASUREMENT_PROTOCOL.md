@@ -206,8 +206,8 @@ costante (coda esponenziale sintetica, T60 0,45 s) uguale al diretto alla distan
 $r_c$ = 0,8 m (Etter 2013); percorso a tratti 8 cm → 40 cm → 8 cm → 80 cm → 8 cm → 25 cm con
 dissolvenze di 0,6 s; versione con microfono omni (senza prossimità). Corpus di **sforzo**: sempre a
 8 cm, tratti più piani di 8 / 12 / 5 dB con inclinazione spettrale di 0,5 dB per dB sopra 1 kHz
-(alpha ratio, Sundberg & Nordenberg 2006). Dalla v0.2.1 in due versioni: **solo inclinazione** (il
-caso del canto, dove l'indizio di pitch è spento) e **inclinazione + F0**, con lo stesso contenuto
+(alpha ratio, Sundberg & Nordenberg 2006). Dalla v0.2.1 in due versioni: **solo inclinazione**
+(pitch invariato) e **inclinazione + F0**, con lo stesso contenuto
 (stesso seme: frasi, sillabe, livelli ed etichette identici) e F0 abbassata di 0,25 semitoni per dB
 di calo (`voice.synthesize_f0_schedule`, dissolvenze di 0,3 s; metà del limite basso dei ~5 Hz/dB di
 Liénard & Di Benedetto 1999). Le dissolvenze di distanza e sforzo estendono i bordi del segnale
@@ -243,6 +243,24 @@ Script: `Analysis/Python/run_m11_v03.py` → `Analysis/Reports/M11_REPORT.md` e 
   `run_vocalset_guard.py` (guardia di sforzo del motore: note *forte* di riferimento, poi le note *pp*
   contro le note *forte* abbassate dello stesso livello) su una copia locale di VocalSet, mai nel
   repository.
+
+### 8.2 Distanza su voci vere (M12, v0.3.1)
+
+Script: `Analysis/Python/run_m12_real_voices.py` → `Analysis/Reports/M12_REPORT.md` e
+`generated/m12/results.json`. Materiale: copie locali di VocalSet (CC BY 4.0), vocadito (CC BY 4.0) e
+PTDB-TUG (ODbL 1.0), lette da `--data`; nel repository entrano solo i numeri.
+- **Casi.** Ogni caso è una parte vicina (15–30 s, livello attivo −20 dBFS, rumore bianco a −70 dBFS)
+  seguita da **un solo** cambiamento: *livello* (la stessa esecuzione più piano, senza cambio di timbro),
+  *distanza* (modello di §8, 8 → 40 cm, cardioide e omni, rumore a −66 dBFS), *sforzo* (canto: vere
+  esecuzioni *pp* o *piano* dello stesso cantante; parlato: calo di 10 dB con 0,5 o 0,3 dB di alpha ratio
+  per dB). Note lunghe, scale lente, arpeggi veloci, canzoni, frasi lette; semi fissi.
+- **Misura.** Guadagno medio del motore I sui nuclei vocalici da 2 s dopo il cambio, diviso per il calo
+  (nominale; misurato, per la distanza): da massimizzare per livello e distanza, da azzerare per lo
+  sforzo. In più: andamento nel tempo e guadagno falso nella parte vicina. Mediane sui parlanti.
+- **Taratura e verifica separate.** I parlanti di indice pari (metà A) hanno guidato la scelta delle
+  costanti, quelli di indice dispari (metà B) servono solo a verificarla: il report dà entrambe le metà.
+- **Confronto fra versioni.** `--baseline` accetta un renderer con un motore precedente, costruito con lo
+  strumento `zygote_render` attuale (`--telemetry-every` scrive una riga di telemetria ogni N campioni).
 
 ## 9. Test di ascolto
 

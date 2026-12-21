@@ -4,6 +4,52 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.3.1] — 2026-12-21
+
+Distance compensation tuned and checked on real voices.
+
+### Changed
+- **Distance follows the melody.** The level of a singing voice rises by about 0.75 dB per semitone; the
+  engine learns that slope online and compares the voice with the level it would have near the
+  microphone *at its present pitch*. The low, softer notes of a song are no longer read as a distant voice
+  (false gain on close singing: 1.3 → 0.3 dB in songs, 0.8 → 0.2 dB in scales).
+- **One darker note no longer moves the close reference.** The reference follows a softer voice only on
+  evidence sustained over about two seconds. In 0.3.0 a second or two of false effort evidence lowered it
+  for good, which is why a pure level drop on long sung notes was compensated by only a third.
+- **Steadier timbre cue.** The tilt is now the 3–8 kHz band (fourth-order high-pass) against the K-weighted
+  level; the old 3 kHz high-pass let the body of dark vowels through and hid a third of the change. Vowels
+  first heard in a softer passage keep their evidence.
+- **Effort Guard** at its default (75 %) now protects a clear change of effort completely; it used to let a
+  quarter of the gain through.
+- **The same behaviour in every mode**, speech and singing. The pitch cue of 0.2.1 (a lower voice counted as
+  lower effort in the speech modes) is gone: on real voices it mistook intonation and melody for effort.
+- **Breath** works a little deeper with the steadier vowel reference (12 dB: breaths −6.7…−9.0 dB at zero
+  latency, −5.9…−7.7 before), with the voice still untouched within 0.1 dB.
+- Noise floors ignore periodic sound: legato singing without a pause no longer switches the distance gain
+  off, and a take that starts on the voice reads its timbre correctly at once.
+- Sessions that use Distance sound different from 0.3.0. A distance reference learned with an older version
+  keeps its level; its timbre is learned again from the close voice.
+
+### Added
+- M12 report and `run_m12_real_voices.py`: 386 cases from VocalSet, vocadito and PTDB-TUG (local copies, not
+  part of the repository), with half of the speakers kept out of the tuning.
+- `zygote_render --telemetry-every N` writes one telemetry row every N samples (much faster measurements).
+- 8 engine-level tests of the distance decisions (134 tests in total); the cases of each cause fail on 0.3.0.
+
+### Measured
+- 20 singers, long notes (`run_vocalset_guard.py`): level-only drop compensated 71 % in the Singing mode
+  (0.3.0: 37 %) and 72 % in Studio (27 %); real forte → pianissimo changes undone 0 % in both (4 and 3 %).
+- M12, medians: songs −10 dB 84 % (71 %), amateur songs 56 % (37 %), speech −10 dB 74 % (58 %), speech moved
+  to 40 cm in a modelled room 67–75 % (63–66 %); effort undone 0–8 % (2–38 %).
+- M10 (synthetic): cardioid residuals 3.1 / 1.3 / 6.5 dB at 40 / 25 / 80 cm (3.3 / 1.9 / 7.2); effort leak
+  0 / 1 / 0 % with the pitch of speech (5 / 4 / 3 %) and 0 / 25 / 0 % with tilt only (3 / 10 / 3 %): the −8 dB
+  passage got worse, because the synthetic voice is so dark above 3 kHz that it sinks into the room noise.
+
+### Known limitations
+- Timbre is the only cue for effort: a voice that gets softer without getting darker is treated as distant,
+  and on narrow-band audio or when noise covers the voice above 3 kHz the guard cannot see effort.
+- In speech half of a level drop takes about 4 s to recover (lower *Response* for a talker who keeps moving).
+
 ## [0.3.0] — 2026-12-21
 
 Breath control, room reduction, delivery loudness and faster effort recognition.

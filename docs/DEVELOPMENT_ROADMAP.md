@@ -102,13 +102,18 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
       del guadagno sui nuclei, riferimenti che accettano più in fretta un passaggio con evidenza di
       sforzo; perdita di sforzo 15 / 7 / 15 % (v0.2.0: 21 / 27 / 36 %), distanza invariata entro
       0,6 dB sul cardioide (M10_REPORT, DSP_MATHEMATICS §12).
-- [ ] Medie lente più rapide senza perdere precisione (oggi 2 s di nuclei, 6–7 s di parlato): il
-      limite che resta per i cambi di sforzo brevi (−5 dB: 15–23 %).
+- [x] Medie lente più rapide senza perdere precisione (v0.3.0: 0,8 s di nuclei con la normalizzazione
+      per vocale; v0.3.1: 1 s).
 - [x] v0.3.0 (M11) — Breath, Room Reduction (riverbero tardivo dentro il lookahead, T60 cieco), misuratore
       BS.1770 / R128, target di loudness, limitatore true peak, normalizzazione per vocale dello sforzo
       (perdita 3 / 10 / 3 %); 149 preset; M11_REPORT; verifica su 20 cantanti veri (VocalSet).
-- [ ] Guardia dello sforzo sulle note lunghe cantate: un calo di solo livello è recuperato solo al 37 %.
-- [ ] Taratura su registrazioni reali di parlato e canto, in stanze reali; test di ascolto.
+- [x] v0.3.1 (M12) — distanza su voci vere: livello atteso dalla melodia, inclinazione 3–8 kHz contro il
+      livello pesato K, riferimenti mossi solo da prove sostenute, rumore dai tratti non periodici. Calo di
+      solo livello sulle note lunghe recuperato al 71 % (37 % in v0.3.0), sforzo vero annullato allo 0 %;
+      misura su 386 casi da VocalSet, vocadito e PTDB-TUG.
+- [ ] Distanza: reazione più rapida (nel parlato metà del calo in circa 4 s) senza annullare più sforzo.
+- [ ] Corpus reale di parlato piano / forte dello stesso parlante e registrazioni a più distanze in stanze
+      reali; test di ascolto.
 
 ## Piano di implementazione prioritizzato
 

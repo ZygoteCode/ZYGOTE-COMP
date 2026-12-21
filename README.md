@@ -9,10 +9,10 @@ takes part of the room away again), lowers **breaths**, and delivers to a **loud
 
 ![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.3.png)
 
-> **Status: v0.3.0.** The engine is verified by 126 automated tests and by measurements on labelled
-> synthetic vocal material (synthetic voice, first-order room and microphone model); its vocal-effort
-> cues were also checked on real singers (VocalSet). It has **not yet** been validated with listening
-> tests or tuned on real speech recordings. Feedback is welcome.
+> **Status: v0.3.1.** The engine is verified by 134 automated tests and by measurements on labelled
+> synthetic vocal material (synthetic voice, first-order room and microphone model). Distance
+> compensation was also tuned and checked on real voices (20 singers, amateur songs, 20 speakers). It
+> has **not yet** been validated with listening tests. Feedback is welcome.
 
 ---
 
@@ -53,11 +53,11 @@ machine-learning dependency.
   and weak ones come up without being reshaped. A *Target* control chooses where they meet (strong
   down to weak, typical, weak up to strong) and a *Tolerance* keeps natural stress contrast.
 - **Distance compensation**: restores the level (and optionally the lost proximity-effect low end)
-  of a voice that moved away, while changes of vocal effort — recognised by the darker spectral
-  tilt and, in speech, the lower pitch of a softer voice — are largely left alone. Since 0.3 each
-  vowel's tilt is compared with the talker's own tilt for that vowel, which shortens the averaging the
-  recognition needs (measured: drops of 8–12 dB recognised in about 1.5 s, 5 dB in about 4 s). *LEARN
-  CLOSE* fixes the reference.
+  of a voice that moved away, while changes of vocal effort — recognised by the darker timbre of a
+  softer voice, vowel by vowel — are largely left alone. Since 0.3.1 it also follows the melody, so the
+  low, naturally softer notes of a song are not mistaken for a distant voice. On real voices it recovers
+  70–86 % of a level drop in trained singing and 74 % in speech, and undoes 0–8 % of a real change of
+  effort. *LEARN CLOSE* fixes the reference.
 - **Room reduction** (new in 0.3): lowers the late reverberation of a distant voice with a
   statistical model and a blind reverberation-time estimate, inside the lookahead (no extra latency).
 - **Breath control** (new in 0.3): lowers audible breaths by up to 20 dB, leaving vowels and
@@ -133,13 +133,15 @@ background is not modulated. At zero latency cuts start about 10 ms and boosts a
 syllable; with 20–40 ms of lookahead the gain is in place before the syllable reaches the output.
 
 **Distance Compensation.** A level deficit against the talker's own close reference is compensated
-unless vocal effort explains it. Two cues say "effort": the spectral tilt (a softer voice is darker:
-the alpha ratio rises by 0.4–0.7 dB per dB of level with vocal effort, while a talker who moves away
-from a cardioid gets brighter) and, since 0.2.1, the pitch (effort raises F0 by about 5 Hz per dB;
-distance does not change it). Either cue is enough. Pitch comes from a deterministic YIN tracker
-over periodic vowel nuclei and is not used in the Singing mode, where it follows the melody. The
-cues are measured inside vowel nuclei; the tilt is cleaned of each band's noise floor; modulation
-depth (room) is a secondary cue only. The gain follows a 0.6 s vowel-nucleus level, leaves deficits
+unless vocal effort explains it. The reference is the level this voice would have near the microphone
+*at its present pitch*: singers get about 0.75 dB louder per semitone, and the engine learns that slope
+online (a regularised recursive regression on the YIN pitch), so a low note is not read as a step back.
+The cue for effort is the spectral tilt, the level of the 3–8 kHz band against the K-weighted level: a
+softer voice loses about 0.7 dB of it per dB (measured on 20 singers), a talker who moves away none, or
+gets brighter on a cardioid. The reference moves down only on evidence sustained over about two
+seconds; the gain reacts in a fraction of a second. The
+cues are measured inside vowel nuclei; the tilt is cleaned of its band's noise; modulation
+depth (room) is a secondary cue only. The gain follows a 0.5 s vowel-nucleus level, leaves deficits
 below ~5 dB to the leveler, rises with the response time, falls four times faster, holds in pauses,
 and is limited so that only a voice at least 12 dB above the noise floor is lifted and the lifted
 noise stays 25 dB below the close voice. Since 0.3 a linear-prediction formant tracker labels each
@@ -192,38 +194,67 @@ variation inside notes, against 0.66–1.09 dB for the compressors at the same s
 Distance: the talker moves between 8 cm and 25 / 40 / 80 cm from a cardioid in a room with a 0.8 m
 critical distance (first-order model: 1/r direct field with proximity effect, constant reverberant
 field). Vocal effort: the same talker, always at 8 cm, speaks 5 / 8 / 12 dB more softly with the
-spectral tilt of lower effort, either at the same pitch (the singing case) or with the pitch lowered
+spectral tilt of lower effort, either at the same pitch or with the pitch lowered
 by 0.25 semitones per dB (speech; a deliberately conservative half of the slope reported in the
 literature). *Effort leak* = fraction of a deliberate effort drop that is undone.
 
 | Processor | Close − far level, 40 cm (in 15.6 dB) | 25 cm (in 13.1 dB) | 80 cm (in 19.3 dB) | Effort leak −5 / −8 / −12 dB, tilt only ↓ | … with the pitch change ↓ |
 |---|---|---|---|---|---|
-| **AVDA distance, Effort Guard 75 %** | **3.3 dB** | **1.9 dB** | 7.2 dB | **3 / 10 / 3 %** | **5 / 4 / 3 %** |
-| AVDA distance, Effort Guard 100 % | 3.3 dB | 1.9 dB | 7.2 dB | 0 / 4 / 0 % | 1 / 1 / 0 % |
-| AVDA distance, Effort Guard 0 % | 3.3 dB | 1.8 dB | 7.2 dB | 74 / 89 / 80 % | 84 / 92 / 79 % |
+| **AVDA distance, Effort Guard 75 %** | **3.1 dB** | **1.3 dB** | 6.5 dB | **0 / 25 / 0 %** | **0 / 1 / 0 %** |
+| AVDA distance, Effort Guard 100 % | 3.1 dB | 1.3 dB | 6.5 dB | 0 / 13 / 0 % | 0 / 0 / 0 % |
+| AVDA distance, Effort Guard 0 % | 3.1 dB | 1.3 dB | 6.5 dB | 84 / 89 / 83 % | 78 / 76 / 74 % |
 | Slow RMS compressor (50/1000 ms, 4:1), same average correction | 4.7 dB | 4.1 dB | 5.4 dB | 67 / 69 / 70 % | 69 / 71 / 71 % |
+| *v0.3.0, Effort Guard 75 %* | *3.3 dB* | *1.9 dB* | *7.2 dB* | *3 / 10 / 3 %* | *5 / 4 / 3 %* |
 | *v0.2.1, Effort Guard 75 %* | *3.3 dB* | *1.7 dB* | *7.2 dB* | *15 / 7 / 15 %* | *23 / 4 / 7 %* |
-| *v0.2.0, Effort Guard 75 %* | *3.2 dB* | *2.3 dB* | *6.8 dB* | *21 / 27 / 36 %* | — |
 
 With an omnidirectional microphone (no proximity effect) the residuals at 40 / 80 / 25 cm are
-1.4 / 4.6 / 1.8 dB (v0.2.1: 1.5 / 4.5 / 3.5 dB).
+1.5 / 4.0 / 2.1 dB (v0.3.0: 1.4 / 4.6 / 1.8 dB). The 25 % at −8 dB is one passage of the synthetic voice:
+above 3 kHz that voice is 10–19 dB darker than the typical real voice of our three corpora, and when it
+gets softer the band sinks into the room noise, where the engine cannot read the timbre.
 
 What this shows, honestly: the syllable engine evens syllables with far smaller side effects than
 compressors at the same evenness (it does not lift pauses and changes the consonant/vowel balance
 much less); at zero latency it deforms the start of a syllable more than with lookahead. The distance
-engine recovers ~12 dB of a 15.6 dB drop and, since 0.3, keeps 90–97 % of a deliberate effort change
-(95–97 % when the pitch changes too, as in speech), while a slow compressor flattens effort and
+engine recovers ~12.5 dB of a 15.6 dB drop and keeps most of a deliberate effort change, while a slow
+compressor flattens effort and
 distance alike. At 80 cm the noise margin limits the correction by design, and in the pauses of
-distant passages the room noise rises by the gain applied (11–12 dB here): limit *Max Gain* if that
+distant passages the room noise rises by the gain applied (about 12 dB here): limit *Max Gain* if that
 matters, or reduce the room tail with *Room*. Full tables, ablations and limitations:
 [Analysis/Reports/M10_REPORT.md](Analysis/Reports/M10_REPORT.md).
+
+### Distance on real voices (M12)
+
+Close voice for 15–30 s, then one single change; mean distance gain on the vowels from 2 s after it,
+as a fraction of the level drop (median over the speakers; Distance 100 %, Effort Guard 75 %). Singing and
+songs: VocalSet (20 singers) and vocadito (amateur songs); speech: PTDB-TUG (20 speakers). Half of the
+speakers chose the engine's constants, the other half checked them: both halves are in the report.
+
+| Recovered (higher is better) | 0.3.0 | **0.3.1** |
+|---|---|---|
+| Long sung notes, level drop only (median 10 dB) | 34 % | **70 %** |
+| Slow scales / arpeggios, −10 dB | 42 / 53 % | **77 / 75 %** |
+| Songs with lyrics, −10 / −6 dB | 71 / 53 % | **84 / 56 %** |
+| Amateur songs, −10 dB | 37 % | **56 %** |
+| Speech, −10 / −6 dB | 58 / 7 % | **74 / 35 %** |
+| Songs moved from 8 to 40 cm in a room (model), cardioid / omni | 58 / 57 % | **63 / 71 %** |
+| Speech moved from 8 to 40 cm in a room (model), cardioid / omni | 63 / 66 % | **67 / 75 %** |
+
+| Real change of effort undone (lower is better) | 0.3.0 | **0.3.1** |
+|---|---|---|
+| Long notes, forte → pianissimo | 3 % | **0 %** |
+| Slow scales / arpeggios, forte → piano | 38 / 4 % | **8 / 1 %** |
+| Speech, −10 dB with 0.5 / 0.3 dB of tilt per dB (simulated) | 4 / 5 % | **0 / 4 %** |
+
+False gain on the close voice also fell (songs 1.3 → 0.3 dB). In speech the recovery takes time: half of
+the drop after about 4 s, 89 % after 12 s. The recordings themselves are not part of this repository.
+Full tables: [Analysis/Reports/M12_REPORT.md](Analysis/Reports/M12_REPORT.md).
 
 ### Breath, room and delivery (M11, labelled synthetic material)
 
 | Measurement | Result |
 |---|---|
-| Breaths, Breath 12 dB (zero latency / 40 ms lookahead) | −5.9 / −7.0 dB male speech, −7.6 / −9.6 dB female speech, −7.7 / −8.9 dB singing |
-| Breaths, Breath 20 dB (zero latency / 40 ms lookahead) | −7.9 / −9.4 dB, −10.4 / −14.7 dB, −11.8 / −14.1 dB |
+| Breaths, Breath 12 dB (zero latency / 40 ms lookahead) | −6.7 / −7.9 dB male speech, −8.1 / −9.9 dB female speech, −9.0 / −10.2 dB singing |
+| Breaths, Breath 20 dB (zero latency / 40 ms lookahead) | −9.2 / −11.2 dB, −11.2 / −15.4 dB, −13.9 / −16.6 dB |
 | Vowels, phrase endings, sibilants, aspiration, stop bursts | within 0.1 dB at every setting |
 | Room tail after phrases, Room 100 % (talker at 8 / 40 / 80 cm from a cardioid, T60 0.45 s) | −9.5 / −5.6 / −3.2 dB (at 80 cm the tail sits near the room noise, which is left alone) |
 | Vowels with Room 100 % | −0.3 to −0.6 dB (the model's small attenuation of steady sound) |
@@ -235,7 +266,7 @@ The −14 LUFS target falls short on dynamic material because the true-peak limi
 there (up to 5–8 dB of limiting); the target is open-loop by design. Full tables:
 [Analysis/Reports/M11_REPORT.md](Analysis/Reports/M11_REPORT.md).
 
-### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB; with v0.2.1 and v0.3.0: identical)
+### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB; with v0.2.1, v0.3.0 and v0.3.1: identical)
 
 Equal-work comparison on the labelled synthetic vocal corpus: every processor's threshold is
 calibrated so that vowels receive **6.0 dB** of average gain reduction; then side effects are
@@ -265,7 +296,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.3.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.3.1-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -275,9 +306,10 @@ tests and real recordings are the next validation step.*
 Requirements: Windows 10/11 64-bit and a VST3 host. The binary uses the static MSVC runtime, so no
 redistributable is needed. It is not code-signed yet. A standalone application is also provided.
 Sessions and presets saved with 0.1 open in 0.2 and sound exactly as before (every new engine
-starts off). Sessions saved with 0.2.0 keep their learned distance reference; its pitch part is
-learned at the next *LEARN CLOSE*. Sessions and presets from 0.2 open in 0.3 with Breath, Room
-Reduction, the loudness target and TRUE PEAK off.
+starts off). Sessions and presets from 0.2 open in 0.3 with Breath, Room
+Reduction, the loudness target and TRUE PEAK off. A distance reference learned with an older version
+keeps its level; its timbre is measured differently since 0.3.1 and is learned again from the close
+voice.
 
 ## Quick start
 
@@ -376,8 +408,8 @@ bit-for-bit reproducibility).
 | Latency | 0 samples by default; with lookahead `round(ms × fs / 1000)` samples (e.g. 960 at 48 kHz for 20 ms), reported to the host |
 | Channels | mono → mono, stereo → stereo (linked gain) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
-| Parameters | 39 (state version 2; older sessions are migrated) |
-| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~5.3–7.7 % at 44.1/48 kHz, ~12–13 % at 96 kHz, ~25 % at 192 kHz ([PERF_v0.3](Analysis/Reports/PERF_v0.3.md)); room reduction and true peak cost only while on |
+| Parameters | 44 (state version 3; older sessions are migrated) |
+| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); room reduction and true peak cost only while on |
 | Loudness | ITU-R BS.1770-4 / EBU R128 meter (EBU Tech 3341 / 3342 cases pass), targets −23 / −19 / −16 / −14 LUFS, true-peak ceiling −9…0 dBTP |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 
@@ -396,7 +428,7 @@ Options: `-Config Debug`, `-Target <name>`, `-NoTests`, `-Clean`. Artifacts:
 
 ## Testing and measurement
 
-- **126 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
+- **134 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
   invariants (bit-exact transparency at Amount 0, zero allocations, block-size invariance,
   stability on silence/DC/square waves/NaN), syllable equalisation, distance versus effort, pitch
   and formant tracking, breath control, room reduction and reverberation-time estimation, BS.1770
@@ -412,10 +444,11 @@ uv venv .venv --python 3.11; uv pip install --python .venv\Scripts\python.exe nu
 .venv\Scripts\python.exe Analysis\Python\run_m3_comparison.py           # AVDA vs baselines, ablation
 .venv\Scripts\python.exe Analysis\Python\run_m10_syllable_distance.py   # syllables, distance, effort
 .venv\Scripts\python.exe Analysis\Python\run_m11_v03.py                 # breath, room, delivery loudness
+.venv\Scripts\python.exe Analysis\Python\run_m12_real_voices.py         # distance on real voices
 ```
 
-- Real-voice studies (`run_vocalset_effort.py`, `run_vocalset_guard.py`) read a local copy of VocalSet
-  (CC BY 4.0), which is never committed.
+- Real-voice studies (`run_m12_real_voices.py`, `run_vocalset_effort.py`, `run_vocalset_guard.py`) read
+  local copies of VocalSet and vocadito (CC BY 4.0) and PTDB-TUG (ODbL 1.0), which are never committed.
 
 - Tools: `zygote_perf` (CPU cost), `zygote_ui_snapshot` (renders the editor to PNG without a host).
 
@@ -443,8 +476,9 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
 
 ## Known limitations
 
-- Everything is tuned and measured on synthetic material (the effort cues were also checked on real
-  singers); tuning on licensed real speech recordings and listening tests are pending.
+- Except for distance compensation, everything is tuned and measured on synthetic material; listening
+  tests are pending. The real-voice measurements of distance use simulated distances and, for speech,
+  simulated effort: no recordings at several distances, or soft and loud speech of one talker, yet.
 - Without lookahead the first instants of a transient faster than the attack can exceed Peak
   Ceiling, and the gain of a weak syllable arrives after the start of the syllable.
 - Syllable leveling follows vowel nuclei, not words: very fast, fused syllables are grouped; in
@@ -452,14 +486,11 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
 - Distance compensation alone does not remove room reverberation (Room Reduction lowers the tail,
   with LOOKAHEAD 20 ms or more, but cannot make a far voice dry); in noisy rooms the noise margin
   limits the correction of very distant voices and the room noise in distant passages rises with the
-  gain; at the default Effort Guard (75 %) 3–10 % of a deliberate effort drop is still undone in the
-  measurements; in speech intonation also moves pitch, so a passage that is both lower and softer
-  counts as effort; in singing a register change can look like an effort change, and on 20 real
-  singers (long notes, Singing mode) a real effort change kept 96 % of its drop but a pure level drop
-  was compensated only by about a third (37 %) — use the Singing mode, a lower Effort Guard or LEARN
-  CLOSE for singers who move; on
-  narrow-band (telephone) audio only the pitch cue works; distance changes that cost less than about
-  5 dB are left to the leveler.
+  gain. Timbre is the only cue for effort: a singer or talker who gets softer without getting darker is
+  treated as distant, a darker and softer register as effort, and on narrow-band (telephone) audio, or
+  when room noise covers the voice above 3 kHz, the guard cannot see effort (use a lower Max Gain and
+  LEARN CLOSE). In speech half of a level drop takes about 4 s to recover: lower *Response* for a talker
+  who keeps moving. Distance changes that cost less than about 5 dB are left to the leveler.
 - Pops whose energy lies almost entirely above 60 Hz are detected less reliably.
 - Breath: breaths made of narrow-band (whistling) noise read as voiced and are left alone; at high
   settings the tail of a weak word-initial fricative longer than ~100 ms can be lowered slightly.

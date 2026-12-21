@@ -34,15 +34,16 @@ def renderer_path() -> Path:
 
 
 def render(proc: str, x: np.ndarray, fs: float, settings: dict | None = None,
-           block: int | None = None, random_blocks: int | None = None) -> RenderResult:
-    """Processes x (channels, samples) with processor `proc` and returns output + telemetry."""
+           block: int | None = None, random_blocks: int | None = None, telemetry_every: int = 1) -> RenderResult:
+    """Processes x (channels, samples) with processor `proc` and returns output + telemetry (one row per
+    sample, or every `telemetry_every`-th sample: much faster on long material)."""
     settings = settings or {}
     with tempfile.TemporaryDirectory(prefix="zc_render_") as tmp:
         tmp = Path(tmp)
         src, dst, tel = tmp / "in.wav", tmp / "out.wav", tmp / "tel.npy"
         wavfile.write(src, int(round(fs)), np.ascontiguousarray(x.T.astype(np.float32)))
         cmd = [str(renderer_path()), "--in", str(src), "--out", str(dst), "--proc", proc,
-               "--telemetry", str(tel)]
+               "--telemetry", str(tel)] + (["--telemetry-every", str(telemetry_every)] if telemetry_every > 1 else [])
         for k, v in settings.items():
             cmd += ["--set", f"{k}={v}"]
         if random_blocks is not None:

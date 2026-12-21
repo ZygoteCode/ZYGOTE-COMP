@@ -135,15 +135,18 @@ cori e bus a più voci.
 Quando il parlante si allontana dal microfono il livello cala (circa −6 dB per raddoppio della
 distanza, meno in una stanza riverberante), un microfono direzionale perde i bassi dell'effetto di
 prossimità e la stanza si sente di più. Quando invece il parlante **sceglie** di parlare più piano,
-il livello cala ma cambiano anche il timbro (la voce diventa più scura) e, nel parlato, il tono (il
-pitch scende un po'). Il motore usa queste differenze: un calo con timbro e tono invariati è trattato
-come distanza e recuperato; un calo con il timbro più scuro **o** il tono più basso dello sforzo
-ridotto è trattato come intenzione e lasciato quasi intatto. Nel modo **Singing** il tono non viene
-usato, perché segue la melodia. I cali piccoli (sotto ~5 dB) sono lasciati al leveler: lì timbro e
-tono cambiano troppo poco per distinguere i due casi. Dalla 0.3 il timbro di ogni vocale è confrontato
-con quello tipico *di quella vocale* per il tuo parlante (le vocali hanno timbri diversi fra loro):
-servono medie più corte, e un calo di sforzo di 8–12 dB si riconosce in circa un secondo e mezzo, uno
-di 5 dB in circa quattro secondi (misurato sul corpus sintetico).
+il livello cala ma cambia anche il timbro: la voce diventa più scura. Il motore usa questa differenza:
+un calo con il timbro invariato è trattato come distanza e recuperato; un calo con il timbro più scuro
+di uno sforzo ridotto è trattato come intenzione e lasciato quasi intatto. Il timbro di ogni vocale è
+confrontato con quello tipico *di quella vocale* per il tuo parlante. I cali piccoli (sotto ~5 dB) sono
+lasciati al leveler: lì il timbro cambia troppo poco per distinguere i due casi.
+Dalla 0.3.1 il motore segue anche la **melodia**: una nota più bassa è naturalmente più piana (circa
+0,75 dB per semitono nel canto), quindi le note basse di una melodia non vengono più prese per una voce
+lontana. Funziona allo stesso modo in tutti i modi, parlato e canto.
+Quanto recupera, su voci vere (Distance 100 %, Effort Guard 75 %, da 2 s dopo il cambio): 70–86 % di un
+calo di 10 dB nelle note lunghe e nelle canzoni di cantanti allenati, 74 % nel parlato, 56 % in
+registrazioni di dilettanti; un cambio di sforzo vero viene annullato per lo 0–8 %. Nel parlato servono
+circa 4 secondi per recuperare metà del calo: per una voce che si muove di continuo abbassa **Response**.
 
 Pagina **DISTANCE**:
 - **Max Gain** — guadagno massimo che il motore può aggiungere. In ogni caso alza solo una voce
@@ -152,15 +155,16 @@ Pagina **DISTANCE**:
   limita Max Gain.
 - **Response** — velocità con cui segue un cambio di distanza (il guadagno sale con questo tempo e
   scende quattro volte più in fretta, così chi torna vicino non resta troppo alto).
-- **Effort Guard** — protezione della dinamica espressiva. 100 % = un calo che "suona" come sforzo
-  ridotto non viene compensato; 0 % = ogni calo viene compensato (livellatore verso l'alto).
+- **Effort Guard** — protezione della dinamica espressiva. Al 75 % (predefinito) un calo che "suona"
+  chiaramente come sforzo ridotto non viene compensato; al 100 % basta un indizio meno netto; 0 % = ogni
+  calo viene compensato (livellatore verso l'alto).
 - **Proximity** — riporta i bassi che un microfono direzionale perde allontanandosi, in proporzione
   al guadagno di distanza. Con microfoni omnidirezionali (lavalier, boundary) lascialo a 0 %.
 - **LEARN CLOSE** — premilo mentre il parlante è nella posizione normale, vicina: livello, timbro e
-  tono di quel momento diventano il riferimento da ripristinare (salvato con la sessione). Senza
-  Learn il riferimento viene seguito automaticamente. Una sessione salvata con la 0.2.0 ritrova
-  livello e timbro appresi, ma non il tono: premi di nuovo LEARN CLOSE per riattivare anche
-  quell'indizio.
+  altezza di quel momento diventano il riferimento da ripristinare (salvato con la sessione). Senza
+  Learn il riferimento viene seguito automaticamente. Una sessione salvata con una versione precedente
+  alla 0.3.1 ritrova il livello appreso; il timbro, che ora si misura in modo diverso, viene imparato di
+  nuovo dalla voce vicina. Per rifissare tutto premi di nuovo LEARN CLOSE.
 - **AUTO REFERENCE** — dimentica il riferimento appreso e torna a quello automatico.
 - **Room** (0.3) — riduce il riverbero tardivo, la coda della stanza che fa sembrare lontana una
   voce, usando il tempo di riverbero che stima dalla registrazione (letto nella riga di stato:
@@ -178,7 +182,7 @@ parlante ma sopra il rumore della stanza, non ha tono (aperiodico), non è una s
 non è attaccato a una vocale e dura più di una consonante ma meno di un passaggio sussurrato (oltre
 ~1 s il motore lo lascia stare). Funziona a latenza zero; con LOOKAHEAD 20–40 ms prende anche
 l'inizio di ogni respiro. Misurato sul corpus etichettato (M11): con Breath −12 dB i respiri scendono
-di 5,9–7,7 dB a latenza zero e di 7,0–9,6 dB con lookahead 40 ms; con −20 dB di 7,9–11,8 e 9,4–14,7 dB.
+di 6,7–9,0 dB a latenza zero e di 7,9–10,2 dB con lookahead 40 ms; con −20 dB di 9,2–13,9 e 11,2–16,6 dB.
 Vocali, finali di frase, sibilanti, aspirazioni e occlusive restano entro 0,1 dB.
 
 ## 9. Consegna: loudness e true peak (pagina DELIVERY)
@@ -241,11 +245,10 @@ AUTO non tocca i controlli Syllable, Distance, Breath, Room né la pagina DELIVE
   960 a 48 kHz con 20 ms), più il limitatore TRUE PEAK se attivo (108 campioni a 48 kHz, 102 a
   44,1, 180 a 96, 324 a 192), dichiarati al DAW. Ingressi: mono→mono, stereo→stereo (guadagno
   collegato: immagine stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
-- CPU misurata (caso peggiore con tutti i motori 0.2 e lookahead 20 ms, stereo, un core del
-  sistema di sviluppo): ~2,2–2,7 % a 44,1/48 kHz, ~5 % a 96 kHz, ~9–10 % a 192 kHz
-  (`Analysis/Reports/PERF_v0.2.1.md`; il tracker di pitch della 0.2.1 non cambia il costo oltre la
-  dispersione delle misure). L'analisi dei motori nuovi gira anche quando sono spenti, così
-  attivarli è immediato.
+- CPU misurata (caso peggiore con **tutti** gli stadi accesi, lookahead 20 ms, stereo, un core del
+  sistema di sviluppo): 6,2–7,2 % a 44,1/48 kHz, 11–13 % a 96 kHz, 19–23 % a 192 kHz
+  (`Analysis/Reports/PERF_v0.3.1.md`). Room e TRUE PEAK costano circa 1,3 % ciascuno a 48 kHz e girano
+  solo da accesi; l'analisi degli altri motori gira anche quando sono spenti, così attivarli è immediato.
 - Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
   anche con tutti i motori 0.2 e il lookahead attivi).
 
@@ -257,20 +260,19 @@ AUTO non tocca i controlli Syllable, Distance, Breath, Room né la pagina DELIVE
   raggruppate; sussurri e fricative non sono sillabe per il motore (non vengono alzati).
 - Distance da solo non toglie il riverbero (serve Room, con LOOKAHEAD ≥ 20 ms); nelle stanze rumorose il margine sul rumore (voce almeno 12 dB
   sopra il rumore, rumore rialzato almeno 25 dB sotto la voce vicina) limita il recupero delle voci
-  molto lontane; nel canto un cambio di registro può essere letto come sforzo (alza Effort Guard e
-  usa LEARN CLOSE); in banda telefonica resta solo l'indizio del tono (e nel canto nessuno); nel
-  parlato anche l'intonazione cambia il tono, quindi un passaggio più basso **e** più piano conta
-  come sforzo; gli allontanamenti che costano meno di ~5 dB sono lasciati al leveler.
+  molto lontane; l'unico indizio di sforzo è il timbro: chi canta o parla piano **senza** scurire la voce
+  viene trattato come lontano, un registro più scuro e più piano viene trattato come sforzo, e in banda
+  telefonica o con le alte frequenze coperte dal rumore la protezione non vede lo sforzo (abbassa Max Gain
+  e usa LEARN CLOSE); gli allontanamenti che costano meno di ~5 dB sono lasciati al leveler.
 - Breath: un respiro fatto di rumore a banda stretta (un fischio) sembra intonato e resta com'è; con
   valori alti può toccare la coda di una fricativa debole a inizio parola lunga più di ~100 ms.
 - Room riduce la coda ma non rende asciutta una voce lontana; la stima del tempo di riverbero si
   assesta in una decina di decadimenti (alcuni secondi di parlato con pause); non toglie il rumore
   della stanza; valori alti possono suonare artificiali.
 - Il target di loudness è ad anello aperto: con molta limitazione al ceiling resta un po' sotto.
-- Distance con il canto: provato su 20 cantanti veri (note lunghe), protegge bene lo sforzo vero (4 %
-  annullato) ma recupera solo circa un terzo di un calo di solo livello; nel canto usa il modo Singing
-  (nei modi da parlato il pitch delle note confonde la guardia), abbassa Effort Guard o usa LEARN CLOSE.
-- Le soglie dei rivelatori sono state tarate e misurate su materiale vocale sintetico etichettato
-  (voce sintetica, stanza modellata al primo ordine); gli indizi di sforzo sono stati verificati anche
-  su voci vere (VocalSet, cantanti), ma la taratura su registrazioni reali di parlato resta da fare
+- Distance è tarato e misurato anche su voci vere (cantanti, canzoni, parlato letto: `M12_REPORT.md`), ma
+  gli allontanamenti sono simulati e nel parlato lo è anche lo sforzo: mancano registrazioni reali a più
+  distanze e parlato piano/forte dello stesso parlante.
+- Le soglie degli altri rivelatori sono state tarate e misurate su materiale vocale sintetico etichettato
+  (voce sintetica, stanza modellata al primo ordine): la taratura su registrazioni reali resta da fare
   (vedi `Analysis/Reports/M3_REPORT.md`, `M10_REPORT.md` e `M11_REPORT.md`).

@@ -289,3 +289,39 @@ TruePeakLimiter nello stadio di consegna; FormantTracker e normalizzazione per v
 −12 dB, 1,6–1,7 s per −8 dB, 4,1 s per −5 dB, con e senza il pitch.
 
 **Test**: 45 nuovi (126 in totale): breath (3), FFT, stima T60 e soppressore (14, più il parlante vicino), stanza nel processore (3), misuratore BS.1770 / EBU Tech 3341 / 3342, true peak e limitatore (19), consegna nel processore (4), tracker di formanti (2); i test esistenti passano, con il test dello sforzo che guarda il picco dell'evidenza.
+
+## 2026-12-21 · v0.3.1 · Distanza su voci vere
+**Richiesta del proprietario**: migliorare la compensazione della distanza sulle note cantate lunghe (un calo
+di solo livello recuperato al 37 %, 27 % nel modo Studio).
+
+**Metodo**: prima la causa, poi la correzione. Scomposizione della perdita dalla telemetria (20 cantanti);
+banco di sviluppo che rigira il motore sugli ingressi registrati di 406 casi in circa un secondo; costanti
+scelte su metà dei parlanti e verificate sull'altra metà; ogni causa principale trasformata in un test che
+fallisce sulla v0.3.0; misura finale con il renderer vero (M12).
+
+**Cause trovate** (tutte misurate, DSP_MATHEMATICS §12.9):
+1. *Il riferimento scendeva a ogni falso indizio di sforzo* e non tornava più: deficit visto dal 98 % al 70 %
+   del calo. Ora servono prove sostenute per 2 s.
+2. *Le note basse di una melodia sembravano una voce lontana*: il livello del canto segue il pitch di circa
+   0,75 dB per semitono. Livello atteso con pendenza imparata.
+3. *Il passa-alto dell'inclinazione era troppo dolce*: il corpo delle vocali scure trapelava nella banda alta e
+   nascondeva un terzo del cambiamento. Banda 3–8 kHz di quarto ordine contro il livello pesato K.
+4. *Una vocale mai sentita vicino* assorbiva nel suo scarto lo scurimento del passaggio più piano.
+5. *Il pavimento di rumore saliva sulla voce* nel canto legato senza pause e azzerava il guadagno.
+6. *La guardia al 75 % lasciava passare un quarto del guadagno* anche con evidenza piena (nascosto da 1).
+7. *L'indizio di pitch della v0.2.1* dava falsi indizi con la melodia e l'intonazione: tolto; il motore ora è
+   uguale in tutti i modi.
+
+**Errori miei durante il lavoro**: la prima versione della nuova banda (passa-alto di sesto ordine) perdeva
+l'indizio nel rumore con la soglia di SNR a 3 dB (sforzo annullato dal 10 al 40 %): banda limitata a 8 kHz e
+rumore stimato meglio; un test sintetico ha mostrato che una ripresa che comincia sulla voce leggeva 15 dB
+troppo scuro; il minimo del rumore includeva la carica iniziale degli inviluppi (−107 dB) e per 22 s
+azzerava la sottrazione.
+
+**Risultati**: note lunghe 71 % (Singing) e 72 % (Studio), sforzo vero annullato 0 %; M12 migliore in tutti i 13
+gruppi di livello e distanza e uguale o migliore nei 6 di sforzo; M10 migliore ovunque tranne il calo di
+sforzo di 8 dB con sola inclinazione (10 → 25 %, un tratto della voce sintetica con la banda alta nel rumore).
+
+**Test**: 8 nuovi e 1 sostituito (134 in totale). **Strumenti**: `zygote_render --telemetry-every`.
+**Aperto**: nel parlato metà del calo si recupera in circa 4 s; manca un corpus di parlato piano/forte vero;
+ascolti e prove in DAW.

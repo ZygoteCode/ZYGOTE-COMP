@@ -43,7 +43,7 @@
         │                     │               │
         ▼                     ▼               ▼
    H Syllable-Synchronous Gain (nuclei, un guadagno per sillaba) ─┐  G_pre = g_syl + g_dist
-   I Distance Compensation (livello, inclinazione per vocale, pitch, prof.) ┘  (in dB, prima del leveler)
+   I Distance Compensation (livello/melodia, inclinazione per vocale, prof.) ┘  (in dB, prima del leveler)
         │                     │               │
         ▼                     ▼               ▼
    ┌─────────────── Vocal Leveler ──┐   Peak Control (dominio post-leveler)

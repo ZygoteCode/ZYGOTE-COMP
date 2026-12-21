@@ -622,9 +622,9 @@ passaggio piano venivano misurate solo le sillabe più forti (trovato con la tel
 inclinazione e deficit).
 Tutte le medie sono **in dB**, con avvio a media cumulativa (il primo valore vale com'è, poi il tempo
 di media cresce fino a $\tau$: una media in dB che parte da 0 dB impiegherebbe secondi a scendere al
-livello reale).
-- **Livello** $L_m$ (v0.2.1): livello pesato K (inviluppo 10 ms) mediato **sui soli nuclei vocalici**
-  rilevati dal motore H, $\tau$ = 0,6 s. **Comanda il guadagno.** In v0.2.0 il guadagno seguiva una
+livello reale). Dalla v0.3.1 le costanti sono le stesse in tutti i modi, parlato e canto.
+- **Livello** $L_m$: livello pesato K (inviluppo 10 ms) mediato **sui soli nuclei vocalici**
+  rilevati dal motore H, $\tau$ = 0,5 s (0,6 s fino alla v0.3.0). **Comanda il guadagno.** In v0.2.0 il guadagno seguiva una
   potenza pesata K con attack 150 ms / release 600 ms su tutta la voce, che inseguiva i cambi di
   livello fra parole: in un passaggio più piano di 5 dB il deficit arrivava a 11,8 dB e il guadagno
   saliva su quelle buche (misurato con la telemetria `distance_deficit`). Provata e scartata anche la
@@ -633,70 +633,103 @@ livello reale).
   unitari fallivano).
 - $L_f$: potenza pesata K a 150 ms simmetrici su tutta la voce: vede subito un calo fresco (peso dei
   riferimenti) e stringe subito il margine di rumore.
-- $L_s$: lo stesso livello di $L_m$ sui nuclei, a 2 s: il livello abbinato nel tempo con $T$ e $P$.
-- **Inclinazione** $T$: media in dB (2 s di nuclei vocalici) di
-  $\tilde H - \tilde V$, aggiornata **solo dentro i nuclei** (gli attacchi, le
-  code e la coda della stanza di una voce più piana hanno la banda alta vicina al rumore e risultano
-  più brillanti della vocale: misurato, nascondevano gran parte di un cambio di sforzo), dove ogni banda è prima
-  ripulita del proprio pavimento di rumore: $\tilde H = 10\log_{10}\max(10^{H/10} - 10^{N_H/10},\ 0{,}03\cdot10^{H/10})$,
-  $N_H$ = minimum statistics di $H$ su 8 s (idem per $V$). Senza la sottrazione la banda alta di una
-  voce più piana affonda nel rumore della stanza, che la sostiene e nasconde l'inclinazione più scura
-  (misurato con un pavimento a −66 dBFS: un calo di sforzo di 12 dB mostrava 1,4 dB di calo
-  d'inclinazione invece di 4,2). Mediare il rapporto in dB, invece di
-  fare il rapporto di due potenze mediate, conta: con le medie di potenza il contenuto vecchio (più
-  forte) domina entrambe le bande finché non decade, e un cambio di inclinazione compariva ~2 s dopo
-  il cambio di livello a cui appartiene (misurato), abbastanza perché il guadagno salisse su un
-  cambio che era in realtà di sforzo.
-- **Pitch** $P$ (v0.2.1): F0 in semitoni rispetto a 100 Hz, $12\log_2(f_0/100)$, dal tracker YIN del
-  §12.7, mediato in semitoni su 2 s di nuclei vocalici **periodici** (periodicità
-  $\ge 0{,}7$, $55 \le f_0 \le 1000$ Hz). Respiri, sussurri e voce *creaky* non sono periodici e non
-  entrano. Misurato sul corpus M10 (voce maschile sintetica, rumore a −66 dBFS): spostando F0 di
-  −2,0 / −3,0 / −1,25 semitoni la media del motore si sposta di −2,4 / −2,9 / −0,8 semitoni (il
-  contenuto dei tratti è diverso, da qui gli scarti).
+- $L_s$: lo stesso livello di $L_m$ sui nuclei, a 1 s: il livello abbinato nel tempo con $T$.
+- **Melodia** $P$ (v0.3.1): F0 in semitoni rispetto a 100 Hz, $12\log_2(f_0/100)$, dal tracker YIN del
+  §12.7, sui soli nuclei **periodici** (periodicità $\ge 0{,}7$, $55 \le f_0 \le 1000$ Hz), mediata come
+  $L_m$ ($P_m$) e come $L_s$ ($P_s$). Il livello di una voce cantata segue la melodia: sui 20 cantanti di
+  VocalSet la pendenza mediana del livello sul pitch è 0,73 dB per semitono nelle scale, 0,78 negli
+  arpeggi, 0,75 nelle canzoni (0,37 nel parlato di PTDB-TUG, 0,21 nelle canzoni di dilettanti di
+  vocadito). In una scala lenta le note basse stavano fino a 16 dB sotto quelle alte: per la v0.3.0 erano
+  una voce lontana. La pendenza $g$ si impara mentre la voce è vicina al riferimento, con una
+  regressione ricorsiva regolarizzata:
+  $$g = \mathrm{clamp}\!\left(\frac{C_{PL} + \lambda\, g_0}{C_{PP} + \lambda},\ 0,\ 1{,}5\right),\qquad g_0 = 0{,}8\ \mathrm{dB/st},\quad \lambda = 5\ \mathrm{st}^2$$
+  ($C_{PP}$ varianza del pitch, $C_{PL}$ covarianza pitch–livello, medie esponenziali a 10 s di nuclei con
+  il peso $u$ del §12.4). Il livello atteso all'altezza presente sostituisce il riferimento in ogni
+  deficit (§12.3).
+- **Inclinazione** $T$ (ridefinita in v0.3.1): media in dB (1 s di nuclei vocalici) di
+  $\tilde H - L_K$, con $H$ = livello fra 3 e 8 kHz (passa-alto Butterworth di quarto ordine a 3 kHz,
+  passa-basso di secondo ordine a 8 kHz, inviluppo 15 ms) e $L_K$ = livello pesato K. Aggiornata
+  **solo dentro i nuclei** (gli attacchi, le code e la coda della stanza di una voce più piana hanno la
+  banda alta vicina al rumore e risultano più brillanti della vocale) e ripulita dal rumore della banda:
+  $$\tilde H = 10\log_{10}\max\big(10^{H/10} - 10^{N_H/10},\ 0{,}03\cdot10^{H/10}\big)$$
+  Fino alla v0.3.0 era un passa-alto di **secondo** ordine a 3 kHz contro la banda di 600 Hz: a 600 Hz
+  quel filtro attenua solo 28 dB, quanto la banda alta di una vocale scura sta sotto il suo corpo, e il
+  corpo che trapelava copriva il cambiamento. Misurato su voci vere (finestre di 1,5 s di nuclei dopo il
+  cambio, con normalizzazione per vocale; AUC = probabilità che una finestra di sforzo vero mostri più
+  scurimento per dB di una di sola distanza; pendenza media sui cali di sforzo veri):
+
+  | inclinazione | AUC canto | dB per dB di sforzo (canto) |
+  |---|---|---|
+  | 3 kHz, 2° ordine, contro la banda di 600 Hz (v0.3.0) | 0,81 | 0,49 |
+  | 3 kHz, 2° ordine, contro il livello pesato K | 0,83 | 0,48 |
+  | 3 kHz, 4° ordine, contro il livello pesato K | 0,86 | 0,70 |
+  | **3–8 kHz, 4° ordine, contro il livello pesato K** | **0,86** | **0,73** |
+  | 3 kHz, 6° ordine, contro il livello pesato K | 0,87 | 0,76 |
+
+  La versione 3–8 kHz ha 6–7 dB di margine sul rumore in più del 6° ordine e vince nel motore completo.
+  **Rumore della banda** $N_H$: minimo su 8 s dei soli frame **non periodici** (periodicità < 0,5:
+  pause, consonanti) + 1 dB (il minimo su 8 s di un inviluppo di 15 ms sta 1,06 ± 0,09 dB sotto la media
+  del rumore 3–8 kHz: misurato). Se si misura su tutti i frame, una ripresa che comincia già sulla voce
+  prende la voce per rumore e legge 15 dB troppo scuro fino alla prima pausa (trovato con un test
+  unitario). I primi 0,1 s sono ignorati: gli inviluppi si stanno ancora caricando dal silenzio.
+  Mediare il rapporto in dB, invece di fare il rapporto di due potenze mediate, conta: con le medie di
+  potenza il contenuto vecchio (più forte) domina finché non decade, e un cambio di inclinazione
+  compariva ~2 s dopo il cambio di livello a cui appartiene (misurato).
 - **Profondità** $M$: escursione picco–valle di $V$ (inseguitori a 250 ms, media 1 s). Indizio solo
   secondario: la profondità di modulazione segue il DRR solo in campo lontano e gli stimatori
   ciechi deterministici di DRR sono inaffidabili (ACE challenge, Eaton et al. 2016: ρ ≈ 0), quindi
   $M$ può solo ridurre l'evidenza di sforzo, mai creare guadagno.
 
 ### 12.3 Modello sforzo contro distanza
-$$D_m = \max(0, L_{m,ref} - L_m),\quad D_s = \max(0, L_{s,ref} - L_s),\quad D_T = T_{ref} - T,\quad D_P = P_{ref} - P,\quad D_M = M_{ref} - M$$
-$$e_T = S\!\left(\frac{D_T}{k_e \max(D_s, 3)};\ 0{,}3,\ 0{,}8\right),\qquad e_P = S\!\left(\frac{D_P}{k_p \max(D_s, 3)};\ 0{,}3,\ 0{,}8\right),\qquad k_e = 0{,}2\ \mathrm{dB/dB},\ k_p = 0{,}25\ \mathrm{st/dB}$$
-$$\varepsilon^* = \big[1 - (1 - e_T)(1 - e_P)\big]\,S(D_s;\,1, 3)\,\big(1 - S(D_M;\,2, 6)\big)$$
-$\varepsilon$ = $\varepsilon^*$ lisciato a 0,5 s. Un calo di livello accompagnato dall'inclinazione più
-scura **o** dal pitch più basso che lo sforzo prevede è sforzo; un calo a inclinazione invariata (o più
-brillante, come un cardioide che perde la prossimità) e a pitch invariato è distanza. L'OR
-probabilistico ($1 - (1-e_T)(1-e_P)$) basta che uno dei due indizi sia chiaro: l'inclinazione è
-cieca in banda stretta e indebolita dal rumore della stanza, il pitch manca nei sussurri e nella voce
-*creaky*. $e_P = 0$ nel modo **Singing** (F0 segue la melodia) e finché non esiste un riferimento di
-pitch.
+$$D_m = \max\big(0,\ L_{m,ref} + g\,[P_m - P_{m,ref}]_{\pm12} - L_m\big),\quad D_s = \max\big(0,\ L_{s,ref} + g\,[P_s - P_{s,ref}]_{\pm12} - L_s\big),\quad D_T = T_{ref} - T,\quad D_M = M_{ref} - M$$
+$$e = S\!\left(\frac{D_T}{k_e \max(D_s, 3)};\ 0{,}3,\ 0{,}8\right) S(D_s;\,1, 3)\,\big(1 - S(D_M;\,2, 6)\big),\qquad k_e = 0{,}4\ \mathrm{dB/dB}$$
+$\varepsilon$ = $e$ lisciata a 0,2 s (comanda il guadagno, §12.5); $A = S(\bar e;\ 0{,}5,\ 0{,}9)$ con $\bar e$ =
+$e$ lisciata a 2 s (muove i riferimenti, §12.4). Un calo di livello accompagnato dall'inclinazione più
+scura che lo sforzo prevede è sforzo; un calo a inclinazione invariata (o più brillante, come un
+cardioide che perde la prossimità) è distanza; una nota più bassa e più piana di quanto la melodia
+comporta non è né l'uno né l'altra.
 L'evidenza richiede un deficit lento già stabilito ($S(D_s; 1, 3)$, e il denominatore non scende
 sotto 3 dB): con un deficit piccolo il rapporto trasformerebbe mezzo dB di fluttuazione
-dell'inclinazione in evidenza piena di "sforzo" — trovato: sopprimeva la compensazione nei primi
-secondi di un parlante che si allontana. $L_s$ è mediato **sulla stessa scala di tempo di $T$ e $P$**
-(2 s): durante un cambio livello, inclinazione e pitch si muovono insieme e il loro rapporto è giusto
-fin dall'inizio. Il tilt per frame differisce di diversi dB da vocale a vocale: con 300 ms di media
-(prima versione) $T$ oscillava di ±4 dB e nascondeva un calo di sforzo di 3,6 dB.
-**Taratura di $k_e$ per misura** (voce sintetica, M10): offline, un cambio di sforzo che sposta
-l'alpha ratio di 0,4 / 0,5 / 0,7 dB per dB (intervallo della letteratura) sposta la nostra
-inclinazione di 0,25 / 0,30 / 0,40–0,45 dB per dB; dentro il motore (nuclei, riferimenti che
-accettano in parte un passaggio più piano) se ne vede circa 0,2, da cui $k_e$ = 0,2 (v0.2.0: 0,3).
-Un parlante che si allontana da un cardioide (8 cm → 25/40/80 cm) la sposta di −0,29…−0,38 dB per dB
-(più brillante); con un omni non la sposta: $k_e$ = 0,2 non crea evidenza di sforzo falsa in nessuno
-dei due casi (evidenza 0 sui tratti lontani, residui di distanza come in v0.2.0: M10). **$k_p$** = metà del limite basso della
-pendenza di Liénard espressa in semitoni: deliberatamente prudente. Entrambi da validare su voci
-reali.
+dell'inclinazione in evidenza piena di "sforzo". $L_s$ è mediato **sulla stessa scala di tempo di $T$**:
+durante un cambio livello e inclinazione si muovono insieme e il loro rapporto è giusto fin dall'inizio.
+**Taratura di $k_e$ su voci vere** (v0.3.1): uno sforzo minore scurisce il canto di circa 0,7 dB per dB
+(§12.2), un calo di solo livello di 0,0 ± 0,3; la soglia a metà strada è circa 0,3 dB per dB, cioè la
+rampa 0,12–0,32 di $k_e$ = 0,4. Fino alla v0.3.0 $k_e$ era 0,2 (rampa 0,06–0,16), tarato sulla voce
+sintetica: con 10 dB di deficit bastava una vocale più scura di 1,1 dB per accendere metà evidenza.
+**Pitch come indizio di sforzo (v0.2.1), tolto in v0.3.1.** Lo sforzo alza F0 (§12.1), quindi un tono
+più basso contava come sforzo minore, solo nei modi da parlato. Sulle voci vere l'indizio scambiava per
+sforzo l'intonazione e, per chi canta in un modo da parlato, la melodia (recupero di un calo di solo
+livello sui 20 cantanti: 27 % nel modo Studio contro 37 % nel modo Singing); tolto l'indizio e corretto
+il livello per l'altezza, la protezione dello sforzo non peggiora (§12.9) e i modi si comportano allo
+stesso modo. Un tono più basso ora spiega una parte del calo: con 0,8 dB per semitono, 2,5 semitoni
+valgono 2 dB di deficit in meno.
 
 ### 12.4 Riferimenti
-$L_{m,ref}, L_{s,ref}, T_{ref}, P_{ref}, M_{ref}$ sono valori **tipici abbinati**, aggiornati insieme da
-una media simmetrica ($\tau$ = 4 s) con peso e velocità
-$$u = 1 - S(\max(D_f, D_m, D_s);\,3, 6)\,(1 - \mathrm{guard}\cdot\varepsilon),\qquad D_f = \max(0, L_{m,ref} - L_f),$$
-$$\Delta R = (1 - a_{ref})\,u\,(1 + 2\,\mathrm{guard}\cdot\varepsilon)\,(X - R)\quad\text{per ogni riferimento } R \text{ e misura } X:$$
-vicino o sopra il riferimento seguono la voce; con un deficit di 6 dB o più lo seguono solo nella
-misura in cui il deficit è spiegato dallo sforzo (e la guardia lo chiede), così un calo di distanza
-non diventa mai la nuova normalità, mentre un passaggio deliberatamente più piano viene accettato
-in pochi secondi: con evidenza piena di sforzo fino a 2,5 volte più in fretta (v0.2.1; senza
-evidenza la velocità resta quella di $\tau$ = 4 s). Prove (metriche rapide, guardia 75 %, perdita di
-sforzo −5 / −8 / −12 dB solo inclinazione e con pitch; residuo omni 8 → 25 cm):
+$L_{m,ref}, L_{s,ref}, P_{m,ref}, P_{s,ref}, T_{ref}, M_{ref}$ sono valori **tipici abbinati**, aggiornati
+insieme da una media simmetrica ($\tau$ = 4 s, 0,3 s all'inizio) con peso e velocità
+$$u = 1 - S(\max(D_f, D_m, D_s);\,3, 5)\,(1 - \mathrm{guard}\cdot A),\qquad D_f = \max(0, L_{m,ref} + g\,[P_m - P_{m,ref}]_{\pm12} - L_f),$$
+$$\Delta R = (1 - a_{ref})\,u\,(1 + 2\,\mathrm{guard}\cdot A)\,(X - R)\quad\text{per ogni riferimento } R \text{ e misura } X:$$
+vicino o sopra il riferimento seguono la voce; con un deficit di 5 dB o più lo seguono solo nella
+misura in cui prove **sostenute** (2 s) lo spiegano con lo sforzo, così un calo di distanza non diventa
+mai la nuova normalità, mentre un passaggio deliberatamente più piano viene accettato in alcuni secondi.
+**Perché prove sostenute (v0.3.1).** Nella v0.3.0 $u$ usava l'evidenza veloce $\varepsilon$: su una canzone
+vera, 3 s di una nota più scura durante un allontanamento abbassavano il riferimento di 12 dB, e il
+riferimento non tornava più su (si alza solo con una voce più forte). Era la causa principale del
+recupero al 37 % sulle note lunghe: senza guardia il deficit visto dal motore era il 98 % del calo, con
+la guardia al 75 % scendeva al 70 %.
+Il peso usa il **maggiore** dei deficit: quello veloce $D_f$ vede un calo fresco subito (i riferimenti si
+fermano prima che la media a 0,5 s se ne accorga), quelli più lenti tengono fermi i riferimenti durante
+le parole più forti di un passaggio più piano. Con lo stesso peso $u$ imparano la pendenza della melodia
+e gli scarti delle vocali (§12.8). Il riferimento di pitch nasce quando ci sono 0,25 s di nuclei
+periodici. *Learn* fissa i riferimenti ai valori correnti; sono salvati con la sessione (`levelMedium`,
+`levelSlow`, `brightness`, `depth`, `pitch`). Sessioni precedenti: una v0.2.0 non ha `levelMedium` (viene
+ripreso da `levelSlow`) né `pitch` (il livello non è corretto per la melodia fino al prossimo *Learn*);
+fino alla v0.3.0 l'inclinazione salvata (`tilt`) era un'altra misura e non è convertibile: il motore la
+impara di nuovo dalla voce vicina al livello fissato.
+
+*Storia (v0.2.1)*: prove della velocità dei riferimenti con l'evidenza veloce (metriche rapide, voce
+sintetica, guardia 75 %, perdita di sforzo −5 / −8 / −12 dB solo inclinazione e con pitch; residuo omni
+8 → 25 cm):
 
 | variante | solo inclinazione | inclinazione + pitch | omni 25 cm |
 |---|---|---|---|
@@ -704,32 +737,24 @@ sforzo −5 / −8 / −12 dB solo inclinazione e con pitch; residuo omni 8 → 
 | medie lente a 1 s di nuclei | 10 / 16 / 24 % | 19 / 11 / 8 % | 3,0 dB |
 | riferimenti a 2 s fissi | 10 / 10 / 13 % | 15 / 5 / 7 % | 4,0 dB |
 | velocità × (1 + guard·ε) | 16 / 10 / 19 % | 25 / 6 / 9 % | 3,1 dB |
-| **velocità × (1 + 2 guard·ε)** (scelta) | **15 / 7 / 15 %** | **23 / 4 / 7 %** | **3,5 dB** |
+| velocità × (1 + 2 guard·ε) (v0.2.1) | 15 / 7 / 15 % | 23 / 4 / 7 % | 3,5 dB |
 
-Riferimenti fissi a 2 s aiutano lo sforzo quanto l'accelerazione, ma assorbono anche i piccoli
-allontanamenti e le derive lente (un parlante che si allontana piano non verrebbe più compensato);
-l'accelerazione agisce solo con l'evidenza. Residui del cardioide uguali in tutte le varianti
-(entro 0,1 dB, salvo 25 cm: 0,8 dB con riferimenti a 2 s, 1,7 negli altri casi). Un limite resta:
-2 s di nuclei sono 6–7 s di tempo reale (i nuclei occupano circa un terzo del parlato), quindi
-dopo un cambio le medie lente si portano dietro il tratto precedente per diversi secondi: nel corpus
-il calo di pitch del tratto a −5 dB arriva al motore per circa un terzo. Il peso usa il **maggiore** dei deficit: quello veloce $D_f$ vede un calo fresco
-subito (i riferimenti si fermano prima che la media a 0,6 s se ne accorga), quelli più lenti tengono
-fermi i riferimenti durante le parole più forti di un passaggio più piano (con il solo deficit
-veloce i riferimenti seguivano un passaggio più piano assorbendone il cambio di inclinazione:
-misurato, 3,5 dB di calo ridotti a ~0,5 dB). Avvio: $\tau$ cresce da 0,3 a 4 s nei primi secondi di
-voce; il riferimento di pitch nasce quando ci sono 0,25 s di nuclei periodici. *Learn* fissa i
-riferimenti ai valori correnti; sono salvati con la sessione (`levelMedium`, `levelSlow`, `tilt`,
-`depth`, `pitch`). Una sessione v0.2.0 non ha `levelMedium`: viene ripreso da `levelSlow`, che è la
-stessa misura sui nuclei (2 s invece di 0,6 s); non ha `pitch`, quindi l'indizio di pitch resta
-spento fino al prossimo *Learn*.
+Riferimenti fissi a 2 s assorbono anche i piccoli allontanamenti e le derive lente (un parlante che si
+allontana piano non verrebbe più compensato); l'accelerazione agisce solo con l'evidenza.
 *Prima versione scartata*: riferimenti che salivano solo, nei momenti più forti. Poiché il parlato
 più forte è anche più brillante, l'inclinazione di riferimento diventava quella delle sillabe più
 sforzate e il parlato normale sembrava "sforzo ridotto" in continuazione, sopprimendo la
 compensazione (misurato sul segnale dimostrativo).
 
 ### 12.5 Guadagno e tono
-$$w = 1 - \mathrm{guard}\cdot\varepsilon,\qquad G^* = \mathrm{clamp}\big(\mathrm{amount}\cdot w\cdot D_m\cdot S(D_m;\,3, 8),\ 0,\ \min(G_{max},\ R)\big)$$
-$$R = \min\big(\min(L_m, L_f) - L_{fl} - 12,\ \ L_{m,ref} - L_{fl} - 25\big)$$
+$$w = 1 - \min(1,\ 1{,}5\cdot\mathrm{guard}\cdot\varepsilon),\qquad G^* = \mathrm{clamp}\big(\mathrm{amount}\cdot w\cdot D_m\cdot S(D_m;\,3, 8),\ 0,\ \min(G_{max},\ R)\big)$$
+$$R = \min\big(\min(L_m, L_f) - N - 12,\ \ L_{m,ref} - N - 25\big)$$
+**Protezione** (v0.3.1): con evidenza piena la guardia al 75 % (predefinita) toglie tutto il guadagno;
+fino alla v0.3.0 ($w = 1 - \mathrm{guard}\cdot\varepsilon$) ne lasciava un quarto anche davanti a uno sforzo certo, un
+difetto nascosto finché i riferimenti si muovevano subito. Con la guardia al 100 % basta un'evidenza di 0,67.
+**Rumore** $N$ (v0.3.1) $= \min(L_{fl}, N_{np})$, con $N_{np}$ = minimo su 8 s dei soli frame non periodici: nel canto
+legato senza pause per 8 s il pavimento di frase $L_{fl}$ sale fino al minimo della voce stessa (misurato: da
+−70 a −40 dBFS in una scala lenta) e il margine azzerava il guadagno.
 **Zona morta** $S(D_m; 3, 8)$ (v0.2.1; v0.2.0: $S(D; 1, 4)$): un deficit sotto ~5 dB è lasciato al
 leveler, perché lì gli indizi sono troppo piccoli per distinguere sforzo e distanza (un calo di
 sforzo di 5 dB sposta l'inclinazione di ~1 dB e il pitch di ~1 semitono, quanto fluttuano da sé).
@@ -761,16 +786,15 @@ distanza perché, nel modello del primo ordine, la perdita di bassi per dB di li
 controllo.
 
 ### 12.6 Limiti dichiarati
-Nessuna de-riverberazione (togliere in tempo reale e in modo deterministico la stanza da una voce
-lontana non è realistico; gli strumenti di dialogue matching lavorano offline); il margine SNR
-limita la correzione delle voci molto lontane in stanze rumorose; con microfoni omni Proximity
-Restore va a 0; nel canto l'inclinazione cambia anche con il registro, quindi la guardia può
-scambiare per sforzo un cambio di registro: alzare la guardia e usare *Learn*; in banda stretta
-(telefono) manca la banda alta e resta solo l'indizio di pitch. Nel parlato anche l'intonazione
-sposta F0 (domande, enfasi): la media di 2 s sui nuclei e l'obbligo di un deficit di livello ne
-limitano l'effetto, ma un passaggio più basso **e** più piano conta come sforzo anche se il parlante
-si è allontanato. Allontanamenti sotto ~5 dB sono lasciati al leveler (zona morta, §12.5). Tutte le
-tarature vengono da voci sintetiche: da validare su un corpus reale.
+Nessuna de-riverberazione nel motore I (la riduzione della coda è il §15); il margine SNR limita la
+correzione delle voci molto lontane in stanze rumorose; con microfoni omni Proximity Restore va a 0.
+L'unico indizio di sforzo è l'inclinazione: chi canta o parla *piano* senza scurire il timbro viene
+trattato come lontano (succede con alcuni cantanti, §12.9), un cambio di registro più scuro e più piano
+viene trattato come sforzo, e in banda telefonica, senza banda alta, la guardia non vede nulla: lì
+conviene *Learn* e un Max Gain prudente. Un passaggio più piano **e** più lontano insieme conta come
+sforzo per la parte che il timbro spiega. Allontanamenti sotto ~5 dB sono lasciati al leveler (zona
+morta, §12.5). Le costanti sono scelte e verificate su voci vere, ma lo sforzo del parlato è simulato:
+manca un corpus di parlato piano e forte dello stesso parlante.
 
 ### 12.7 Tracker di pitch (YIN, v0.2.1)
 YIN (de Cheveigné & Kawahara, JASA 2002) su una copia decimata del segnale mono:
@@ -800,12 +824,11 @@ vocale** dal tracker di formanti e la sua inclinazione si confronta con quella t
 vocale* per questo parlante:
 $$T_n = T - o_c,\qquad o_c = \overline{(T - X)}_c,\qquad X = \overline{T}\ (\tau = 4\ \mathrm{s}\ \text{su tutti i nuclei})$$
 dove $\overline{\,\cdot\,}_c$ è la media sui frame della cella $c$ ($\tau$ = 2 s di tempo di quella
-vocale, avvio cumulativo, usata dopo 0,3 s). $X$ e $o_c$ imparano **solo quanto i riferimenti**
-(peso $u$ del §12.4): un cambio di distanza o di sforzo non entra nelle tabelle delle vocali. Tolta
-la dispersione fra vocali, $T$ e $L_s$ mediano su **0,8 s di nuclei** (prima 2 s): un cambio si legge
-circa 2,5 volte prima. Un frame entra nella media dell'inclinazione solo se la banda alta sta almeno
-3 dB sopra il proprio pavimento di rumore (più vicino il livello ripulito è limitato dal pavimento e
-legge una voce più scura).
+vocale, avvio cumulativo, usata dopo 0,2 s). $X$ e $o_c$ imparano **solo quanto i riferimenti**
+(peso $u$ del §12.4): un cambio di distanza o di sforzo non entra nelle tabelle delle vocali. Dalla
+v0.3.1 vale anche per il primo ascolto: una vocale mai sentita vicino al riferimento resta "sconosciuta"
+($T_n = T$); prima il suo scarto partiva dal passaggio più piano e ne inghiottiva lo scurimento. Tolta
+la dispersione fra vocali, $T$ e $L_s$ mediano su **1 s di nuclei** (2 s in v0.2.1, 0,8 s in v0.3.0).
 
 **Tracker di formanti** (deterministico): copia decimata a ~8 kHz con passa-basso di ottavo ordine
 a 3,2 kHz (con due sezioni a 3,6 kHz le armoniche alte, ripiegate, nascondevano le formanti basse di
@@ -820,7 +843,7 @@ dB), le loro ampiezze molto: la cella è un'etichetta che sforzo e distanza lasc
 alta la predizione lineare è attirata dalle armoniche (F1 di /u/ +23 % a F0 = 180 Hz): conta solo
 che le vocali di un parlante cadano in celle diverse.
 
-**Alternative misurate e scartate** (metriche rapide del corpus M10 durante lo sviluppo, perdita di
+**Alternative misurate e scartate in v0.3.0** (metriche rapide del corpus M10 durante lo sviluppo, perdita di
 sforzo −5 / −8 / −12 dB e residui omni 40 / 80 / 25 cm): normalizzare anche il livello (omni 2,8 / 7,1 /
 6,9 dB contro 1,4 / 5,0 / 6,0 con la sola inclinazione); nessuna soglia sulla banda alta (omni 25 cm
 6,0 dB); soglia a 8 dB (toglieva i frame più scuri della voce più piana, cioè l'indizio stesso: perdita
@@ -835,16 +858,48 @@ voci vere l'indizio è più forte di quanto la taratura sintetica supponga. H1�
 ma con lo stesso segno solo nel 71 % dei casi, ed è falsato dall'effetto di prossimità dei cardioidi:
 non usato. Il pitch delle note tenute non cambia fra *pp* e *forte* (−0,01 semitoni): nel canto non è
 un indizio, come già previsto (spento nel modo Singing).
-**Guardia sullo sforzo con voci vere** (`run_vocalset_guard.py`, 20 cantanti, modo Singing, Distance
-100 %, Effort Guard 75 %): dopo 20 s di note *forte* di riferimento, le note *pp* (calo mediano 10,2 dB,
-sforzo vero) ricevono un guadagno mediano di 0,4 dB, cioè il **4 %** del calo; le stesse note *forte*
-abbassate dello stesso livello (un calo senza cambio di timbro, come un allontanamento da un omni)
-ricevono un guadagno mediano di 5,5 dB, il **37 %**. Con note lunghe su una sola vocale la guardia
-sbaglia verso "sforzo": la media grezza $X$ (4 s) segue la vocale cantata in quel momento e le tabelle
-delle vocali si imparano meno bene che nel parlato, dove le vocali cambiano ogni 150 ms. Nel modo
-Studio (pitch acceso) lo stesso calo di solo livello è recuperato solo al 27 %: le note tenute hanno
-altezze diverse fra loro, e il pitch legge "sforzo". Per i cantanti che si muovono molto: modo
-Singing, Effort Guard più bassa o LEARN CLOSE.
+
+### 12.9 Voci vere: cause, tarature e verifiche (v0.3.1)
+**Punto di partenza.** La v0.3.0, tarata sulla voce sintetica, su 20 cantanti veri (note lunghe)
+recuperava solo il 37 % di un calo di solo livello (27 % nei modi da parlato), pur proteggendo lo sforzo
+vero (4 % annullato). La scomposizione dalla telemetria, cantante per cantante: senza guardia il motore
+recuperava il 71 %, con la guardia il deficit visto calava dal 98 % al 70 %. Non era quindi il peso
+$w$, ma il riferimento che scendeva a ogni falso indizio.
+**Metodo.** Banco di sviluppo con 406 casi: VocalSet (note lunghe, scale, arpeggi, canzoni), vocadito,
+PTDB-TUG e il corpus sintetico di M10; ogni caso è una parte vicina seguita da un solo cambiamento
+(calo di livello, allontanamento con stanza, sforzo minore vero o simulato). Gli ingressi del motore,
+registrati una volta dal processore vero, rigirano in millisecondi: ogni variante si misura su tutti i
+casi. Costanti scelte sui parlanti di indice pari (metà **A**), controllate su quelli di indice dispari
+(metà **B**); le cause principali sono diventate test unitari che falliscono sulla v0.3.0. Il banco non è
+nel repository; la misura ripetibile, con il renderer vero, è M12.
+**Ablazione** (media pesata dei gruppi: *recupero* dei cali di livello e di distanza, *sforzo annullato*,
+guadagno falso nella parte vicina):
+
+| variante | recupero A / B | sforzo annullato A / B | guadagno falso A / B |
+|---|---|---|---|
+| v0.3.0 | 51 / 53 % | 13 / 15 % | 0,19 / 0,36 dB |
+| **v0.3.1** | **67 / 69 %** | **9 / 9 %** | **0,14 / 0,02 dB** |
+| senza livello atteso dalla melodia | 68 / 67 % | 15 / 14 % | 0,36 / 0,54 dB |
+| riferimenti mossi dall'evidenza veloce | 59 / 62 % | 7 / 8 % | 0,10 / 0,01 dB |
+| protezione $w = 1 - \mathrm{guard}\cdot\varepsilon$ (v0.3.0) | 70 / 71 % | 16 / 17 % | 0,16 / 0,02 dB |
+| inclinazione della v0.3.0 | 68 / 69 % | 14 / 12 % | 0,12 / 0,02 dB |
+| senza normalizzazione per vocale | 61 / 66 % | 9 / 8 % | 0,12 / 0,01 dB |
+| scarti di vocale imparati anche lontano dal riferimento | 69 / 71 % | 11 / 13 % | 0,14 / 0,02 dB |
+| margine con il solo pavimento di frase | 66 / 68 % | 9 / 9 % | 0,13 / 0,02 dB |
+| $k_e$ = 0,2 / 0,3 / 0,5 (metà B) | 61 / 66 / 71 % | 6 / 7 / 11 % | — |
+
+*Provati e scartati*: l'indizio di pitch accanto alla melodia (nessuna differenza fuori dal rumore); il
+riavvio delle medie quando il livello salta (reazione più rapida, ma più sforzo annullato: 70 / 71 % di
+recupero e 11 %); un integratore di prove con saturazione al posto delle medie
+esponenziali (stesso compromesso); lo scarto delle osservazioni limitate dal rumore (inutile, con il
+rumore misurato bene); aggiungere all'inclinazione la banda bassa (AUC 0,883 contro 0,876, falsata dalla
+prossimità dei cardioidi).
+**Risultati.** M12 (`Analysis/Reports/M12_REPORT.md`) confronta la v0.3.0 e la v0.3.1 con il renderer vero.
+`run_vocalset_guard.py` (20 cantanti, note lunghe, Distance 100 %, Effort Guard 75 %): un calo di solo
+livello è recuperato al 71 % nel modo Singing e al 72 % nel modo Studio (37 % e 27 % in v0.3.0), uno
+sforzo minore vero è annullato allo 0 % in entrambi (4 % e 3 %). Il resto non recuperato viene dalla
+zona morta (sei cantanti hanno un calo di meno di 7 dB), dal guadagno massimo di 12 dB (otto lo
+superano) e dai primi secondi di reazione.
 
 ## 13. Lookahead opzionale
 $D = \mathrm{round}(t_{LA} f_s)$, $t_{LA} \in \{0, 5, 10, 20, 30, 40\}$ ms, dichiarato all'host

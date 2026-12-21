@@ -834,3 +834,25 @@ a due pendenze per i parlanti vicini; misuratore BS.1770 completo, target sulla 
 mobile con lo stesso gating, limitatore true peak 4× con guardia vicino a Nyquist; normalizzazione per
 vocale dell'inclinazione con un tracker LPC delle formanti. Formule in DSP_MATHEMATICS §12.8 e
 §14–16, misure in M10 e M11.
+
+### 8.5 Quinto ciclo (v0.3.1): distanza e sforzo su voci vere
+
+Misura di partenza: su 20 cantanti il motore della v0.3.0 recuperava solo il 37 % di un calo di solo
+livello. Misure nostre su VocalSet, vocadito e PTDB-TUG (DSP_MATHEMATICS §12.9, M12):
+- **Livello e melodia.** Nel canto il livello segue il pitch: 0,73 dB per semitono nelle scale, 0,78 negli
+  arpeggi, 0,75 nelle canzoni (mediane di 20 cantanti; 0,37 nel parlato, 0,21 in canzoni di dilettanti).
+  Sono circa 9 dB per ottava. Dentro una stessa esecuzione questi cambi di livello quasi non cambiano
+  l'inclinazione (pendenza mediana 0,0 dB per dB nelle scale e negli arpeggi, 0,2 nelle canzoni): per un
+  motore che guarda solo livello e timbro una nota bassa è indistinguibile da una voce lontana.
+- **Dove si vede lo sforzo.** Da *forte* a *piano* / *pianissimo*, per dB di livello perso e rispetto al
+  livello pesato K: −0,7 / −1,0 dB nelle bande di 2,5 e 3,2 kHz (la zona della formante del cantante),
+  −0,4…−0,6 fra 4 e 8 kHz, +0,5…+0,8 fra 200 e 400 Hz (la fondamentale cala meno del resto). Con la distanza
+  nessuna banda cambia (omni) o calano i bassi (cardioide, −0,6 dB per dB a 100 Hz).
+- **Il pitch non è un indizio di sforzo** su materiale che comprende canto e intonazione: tolto (§12.3).
+- **Chi non si lascia distinguere.** Alcuni cantanti non scuriscono il *piano* (quartile inferiore della
+  pendenza sulle note lunghe, con la misura della v0.3.0: 0,17 dB per dB): per loro nessuna soglia
+  sull'inclinazione separa i due casi.
+
+**Scelte del progetto (v0.3.1):** livello atteso dalla melodia con pendenza imparata; inclinazione fra
+3–8 kHz e livello pesato K; riferimenti mossi solo da prove sostenute; rumore stimato sui soli tratti non
+periodici; stesse costanti per parlato e canto.

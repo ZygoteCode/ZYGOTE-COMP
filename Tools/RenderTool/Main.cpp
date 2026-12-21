@@ -1,10 +1,10 @@
 ﻿// zygote_render - offline renderer driven by the Python measurement harness.
 //
 //   zygote_render --in in.wav --out out.wav --proc <A|Ap|B|C|D|E>
-//                 [--set key=value ...] [--telemetry tel.npy]
+//                 [--set key=value ...] [--telemetry tel.npy [--telemetry-every N]]
 //                 [--block N | --random-blocks SEED]
 //
-// The telemetry .npy holds one row per sample; a sidecar <telemetry>.json lists the columns,
+// The telemetry .npy holds one row per sample (or every N-th sample); a sidecar <telemetry>.json lists the columns,
 // the processor, the full settings and the DSP engine version, so every report is traceable.
 
 #include "DSP/AVDA/AvdaProcessor.h"
@@ -12,6 +12,7 @@
 #include "DSP/Dynamics/BaselineCompressor.h"
 #include "WavFile.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -31,6 +32,7 @@ struct Options
     std::string in, out, proc = "B", telemetry;
     std::vector<std::pair<std::string, std::string>> sets;
     int block = 512;
+    int telemetryEvery = 1;
     bool randomBlocks = false;
     unsigned seed = 0;
 };
@@ -40,7 +42,7 @@ void usage()
     std::fprintf (stderr,
                   "zygote_render (DSP %s)\n"
                   "usage: zygote_render --in in.wav --out out.wav --proc <avda|A|Ap|B|C|D|E>\n"
-                  "                     [--set key=value ...] [--telemetry tel.npy]\n"
+                  "                     [--set key=value ...] [--telemetry tel.npy [--telemetry-every N]]\n"
                   "                     [--block N | --random-blocks SEED]\n",
                   dsp::DspInfo::versionString());
 }
@@ -55,6 +57,7 @@ bool parse (int argc, char** argv, Options& o)
         else if (a == "--out") o.out = next();
         else if (a == "--proc") o.proc = next();
         else if (a == "--telemetry") o.telemetry = next();
+        else if (a == "--telemetry-every") o.telemetryEvery = std::max (1, std::atoi (next().c_str()));
         else if (a == "--block") o.block = std::max (1, std::atoi (next().c_str()));
         else if (a == "--random-blocks") { o.randomBlocks = true; o.seed = (unsigned) std::strtoul (next().c_str(), nullptr, 10); }
         else if (a == "--set")
@@ -260,11 +263,24 @@ int main (int argc, char** argv)
         avda.prepare (audio.sampleRate, 4096, numCh);
         avda.setFrozenGainReductionForTest (frozenGr);
 
-        std::vector<float> tel ((std::size_t) total * dsp::kTelNumColumns, 0.0f);
+        // Telemetry rows: every sample, or every N-th one (a minute at 48 kHz is ~400 MB of full rows).
+        const bool wanted = ! o.telemetry.empty();
+        const int every = o.telemetryEvery;
+        const int rows = wanted ? (total + every - 1) / every : 0;
+        constexpr std::size_t cols = dsp::kTelNumColumns;
+        std::vector<float> tel ((std::size_t) rows * cols, 0.0f), blockTel;
         forEachBlock (total, o, [&] (int offset, int len) {
             for (int c = 0; c < numCh; ++c)
                 ptrs[(std::size_t) c] = audio.channels[(std::size_t) c].data() + offset;
-            avda.process (ptrs.data(), numCh, len, tel.data() + (std::size_t) offset * dsp::kTelNumColumns);
+            if (! wanted)
+            {
+                avda.process (ptrs.data(), numCh, len);
+                return;
+            }
+            blockTel.resize ((std::size_t) len * cols);
+            avda.process (ptrs.data(), numCh, len, blockTel.data());
+            for (int i = (every - offset % every) % every; i < len; i += every)
+                std::copy_n (blockTel.data() + (std::size_t) i * cols, cols, tel.data() + (std::size_t) ((offset + i) / every) * cols);
         });
 
         if (! tools::writeWavFloat32 (o.out, audio, error))
@@ -274,7 +290,7 @@ int main (int argc, char** argv)
         }
         if (! o.telemetry.empty())
         {
-            if (! tools::writeNpyFloat32 (o.telemetry, tel, total, dsp::kTelNumColumns, error))
+            if (! tools::writeNpyFloat32 (o.telemetry, tel, rows, dsp::kTelNumColumns, error))
             {
                 std::fprintf (stderr, "error: %s\n", error.c_str());
                 return 1;
@@ -283,7 +299,8 @@ int main (int argc, char** argv)
             // With lookahead the output (and the gain columns) lag the input and the analysis
             // columns by latency_samples.
             meta << "{\"dsp_version\":\"" << dsp::DspInfo::versionString() << "\",\"processor\":\"avda\",\"sample_rate\":"
-                 << audio.sampleRate << ",\"latency_samples\":" << avda.getLatencySamples() << ",\"columns\":[";
+                 << audio.sampleRate << ",\"latency_samples\":" << avda.getLatencySamples()
+                 << ",\"telemetry_every\":" << every << ",\"columns\":[";
             for (int c = 0; c < dsp::kTelNumColumns; ++c)
                 meta << (c ? "," : "") << "\"" << dsp::kTelemetryNames[(std::size_t) c] << "\"";
             meta << "],\"settings\":" << avdaJson (params, frozenGr) << "}\n";

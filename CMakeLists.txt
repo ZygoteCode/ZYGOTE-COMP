@@ -11,7 +11,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(ZygoteComp
-    VERSION 0.3.0
+    VERSION 0.3.1
     DESCRIPTION "ZYGOTE COMP - Adaptive Vocal Dynamics Processor"
     LANGUAGES C CXX)
 

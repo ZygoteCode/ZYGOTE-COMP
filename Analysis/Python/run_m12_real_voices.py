@@ -14,7 +14,8 @@ only the numbers. Speakers with an even index were used to choose the engine's c
 only to check them; both halves are reported.
 
 Usage:  .venv\\Scripts\\python.exe Analysis\\Python\\run_m12_real_voices.py [--baseline old_render.exe]
-        (about two minutes on 12 cores with a baseline; --quick: every fourth speaker)
+        (--quick: every fourth speaker, printed only: the report is left alone). The baseline is an older engine built with the present
+        zygote_render tool (it needs --telemetry-every).
 """
 from __future__ import annotations
 
@@ -32,9 +33,10 @@ from scipy.signal import resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from zc import acoustics  # noqa: E402
-from zc.render import DEFAULT_EXE, ROOT, render  # noqa: E402
+from zc.render import ROOT, render, renderer_path  # noqa: E402
 
 FS = 48000
+EVERY = 48  # telemetry: one row per millisecond
 OUT = ROOT / "Analysis" / "Reports" / "generated" / "m12"
 REPORT = ROOT / "Analysis" / "Reports" / "M12_REPORT.md"
 SETTINGS = {"distance": 1.0, "distanceGuard": 0.75, "lift": 0.0}
@@ -211,15 +213,18 @@ def vocadito(i: int, path: str) -> list[dict]:
 def measure(c: dict, exe: str) -> dict:
     """Mean distance gain on the vowels from 2 s after the change, as a fraction of the level drop."""
     os.environ["ZYGOTE_RENDER"] = exe
-    r = render("avda", c["x"][None, :], float(FS), dict(SETTINGS, defaults=c["mode"]))
+    r = render("avda", c["x"][None, :], float(FS), dict(SETTINGS, defaults=c["mode"]), telemetry_every=EVERY)
     g, nuclei = r.column("distance_gain"), r.column("nucleus") > 0.5
-    t = np.arange(g.size)
+    t = np.arange(g.size) * EVERY
     after, before = nuclei & (t > c["change"] + 2 * FS), nuclei & (t > 4 * FS) & (t < c["change"])
     drop = c["drop"]
     if not np.isfinite(drop):  # distance: the drop is the measured one
-        env = np.convolve(c["x"] ** 2, np.ones(480) / 480, mode="same")
+        env = np.add.reduceat(c["x"] ** 2, np.arange(0, c["x"].size, EVERY))[: g.size] / EVERY
         drop = float(10 * np.log10(np.mean(env[before]) / np.mean(env[after])))
-    late = [float(np.mean(g[(t >= c["change"] + int(s * FS)) & (t < c["change"] + int((s + 0.5) * FS))])) / drop for s in (1, 2, 3, 5, 8, 12)]
+    late = []
+    for s in (1, 2, 3, 5, 8, 12):
+        window = g[(t >= c["change"] + int(s * FS)) & (t < c["change"] + int((s + 0.5) * FS))]
+        late.append(float(np.mean(window)) / drop if window.size else float("nan"))
     return {"name": c["name"], "group": c["group"], "kind": c["kind"], "split": c["split"], "drop": drop,
             "fraction": float(np.mean(g[after])) / drop if after.any() else float("nan"),
             "false_gain": float(np.mean(g[before])) if before.any() else 0.0, "course": late}
@@ -240,7 +245,7 @@ def fmt(v: float) -> str:
 
 def main():
     started = dt.datetime.now()
-    engines = [("0.3.1", str(DEFAULT_EXE))]
+    engines = [("0.3.1", str(renderer_path()))]
     if "--baseline" in sys.argv:
         engines.insert(0, ("0.3.0", sys.argv[sys.argv.index("--baseline") + 1]))
     root, step = data_root(), 4 if "--quick" in sys.argv else 1
@@ -251,8 +256,9 @@ def main():
         + [("vd", i, s, engines) for i, s in enumerate(songs)][::step]
     with ProcessPoolExecutor(min(8, max(2, (os.cpu_count() or 4) * 2 // 3))) as ex:
         rows = [r for part in ex.map(job, jobs) for r in part]
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "results.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    if step == 1:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "results.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
 
     def med(engine, group, kind, split=None, key="fraction"):
         v = [r[key] for r in rows if r["engine"] == engine and r["group"] == group and r["kind"] == kind and (split is None or r["split"] == split)]
@@ -261,7 +267,7 @@ def main():
     names = [e[0] for e in engines]
     L = ["# M12 — Compensazione della distanza su voci vere\n",
          f"Generato da `Analysis/Python/run_m12_real_voices.py` il {started:%Y-%m-%d %H:%M}"
-         f"{' (rapido)' if step > 1 else ''}. Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.2. Materiale: VocalSet (20 cantanti, "
+         f". Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.2. Materiale: VocalSet (20 cantanti, "
          "CC BY 4.0), vocadito (canzoni di dilettanti, CC BY 4.0), PTDB-TUG (20 parlanti, ODbL 1.0), copie locali non incluse nel "
          "repository. Distance 100 %, Effort Guard 75 %, zero latenza; canto in modo Singing, parlato in modo Studio.\n",
          "Ogni caso: circa 20–30 s di voce vicina, poi **un solo cambiamento**. La misura è il guadagno medio del motore sulle vocali da "
@@ -281,7 +287,7 @@ def main():
         if (g, k) in (("EX", "level"), ("SP", "level"), ("SPO", "distance"), ("LT", "effort"), ("SPE5", "effort")):
             for n in names:
                 c = [r["course"] for r in rows if r["engine"] == n and r["group"] == g and r["kind"] == k]
-                L.append(f"| {d} | {n} | " + " | ".join(fmt(float(np.nanmedian([x[q] for x in c]))) for q in range(6)) + " |")
+                L.append(f"| {d} | {n} | " + " | ".join(fmt(float(np.nanmedian([x[q] for x in c])) if np.isfinite([x[q] for x in c]).any() else float("nan")) for q in range(6)) + " |")
     L += ["", "## Guadagno falso prima del cambio\n", "Guadagno medio (dB) sulle vocali della parte vicina, da 4 s in poi, dove non serve alcun guadagno.\n",
           "| Materiale | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for g, k, d in GROUPS:
@@ -293,9 +299,10 @@ def main():
           "- La distanza è un modello del primo ordine (vedi M10), non registrazioni a più distanze.",
           "- Le mediane nascondono i singoli: alcuni cantanti non scuriscono il *piano*, e per loro il motore lo tratta come distanza.",
           "- I numeri sono guadagni del motore, non un giudizio d'ascolto.", ""]
-    REPORT.write_text("\n".join(L) + "\n", encoding="utf-8")
+    if step == 1:
+        REPORT.write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L[4:]))
-    print(f"{len(rows)} renders, {(dt.datetime.now() - started).total_seconds():.0f} s; report: {REPORT}")
+    print(f"{len(rows)} renders, {(dt.datetime.now() - started).total_seconds():.0f} s" + (f"; report: {REPORT}" if step == 1 else ""))
 
 
 if __name__ == "__main__":
