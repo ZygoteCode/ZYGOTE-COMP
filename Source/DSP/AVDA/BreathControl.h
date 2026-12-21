@@ -30,9 +30,12 @@ namespace zygote::dsp
                * S(L_body - L_hi; -10, -4)            not a sibilant
                * (1 - plosive)
                * S(t_since_voice; 0.02, 0.06)         not glued to a vowel (/h/ inside a word)
-      duration = S(run; 0.04, 0.08) (1 - S(run; 0.9, 1.3))
-                 run grows while likeness > 0.5 and shrinks four times faster otherwise: shorter
-                 events are consonants, longer ones are whispers or noise, not breaths
+      duration = S(run; 0.02, 0.05) (1 - S(run; 0.9, 1.3))
+                 run grows while likeness > 0.3 and shrinks four times faster otherwise: shorter
+                 events are consonants, longer ones are whispers or noise, not breaths. (With
+                 0.5 and S(run; 0.04, 0.08) the detection started only in the middle of the
+                 breaths' soft onsets: energy-weighted reduction 3.8-4.5 dB for a 12 dB depth on
+                 the labelled corpus, 6.0-7.7 dB now, consonants still within 0.1 dB.)
       demand   = depth * likeness * duration, smoothed (10 ms attack, 40 ms release)
 
     The processor passes the demand through the same hold-average as every other reduction, so
@@ -84,12 +87,12 @@ public:
                               * smoothstep (in.bodyDb - in.hiDb, -10.0, -4.0)
                               * (1.0 - clamp01 (in.plosive))
                               * smoothstep (sinceVoice, 0.02, 0.06);
-        if (likeness > 0.5)
+        if (likeness > kRunThreshold)
             run = std::min (run + dt, kMaxRunS);
         else
             run = std::max (0.0, run - 4.0 * dt);
 
-        const double duration = smoothstep (run, 0.04, 0.08) * (1.0 - smoothstep (run, 0.9, 1.3));
+        const double duration = smoothstep (run, kMinRunLo, kMinRunHi) * (1.0 - smoothstep (run, 0.9, 1.3));
         confidenceValue = likeness * duration;
 
         const double d = std::max (0.0, depthDb) * confidenceValue;
@@ -102,6 +105,7 @@ public:
 
     static constexpr double kVoicedPeriodicity = 0.65;
     static constexpr double kMaxRunS = 2.0;
+    static constexpr double kRunThreshold = 0.3, kMinRunLo = 0.02, kMinRunHi = 0.05;
 
 private:
     double fs = 48000.0, dt = 1.0 / 48000.0;
