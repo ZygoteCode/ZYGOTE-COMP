@@ -397,3 +397,23 @@ alta è inaffidabile (1 − S(SNR; 6, 12)), poi misurato su M12 rapido:
 Nessun effetto misurabile: tolto (codice morto e CPU in più). La voce che canta piano **senza** scurirsi resta un
 limite fisico: senza un cambio di timbro, in una stanza asciutta, l'allontanamento e lo sforzo minore danno lo stesso
 segnale.
+
+**Distanza più rapida nel parlato (punto 8).** Nel parlato il guadagno della distanza si muove solo durante la voce
+(circa metà del tempo): con Response 1 s servivano circa 4 s di programma per recuperare metà di un calo. Provati
+0,5 e 0,25 s su M12 (rapido), poi 0,5 s su tutti i 20 parlanti PTDB-TUG, metà A e metà B:
+
+| Parlato (M12, 20 parlanti) | Response 1 s | 0,5 s |
+|---|---|---|
+| calo di livello −10 dB, recuperato | 74 % (A 81 / B 69) | **84 %** (89 / 79) |
+| calo di livello −6 dB | 35 % (42 / 30) | **40 %** (47 / 36) |
+| 8 → 40 cm, cardioide | 67 % (65 / 68) | **72 %** (71 / 73) |
+| 8 → 40 cm, omni | 75 % (75 / 74) | **82 %** (82 / 82) |
+| sforzo simulato 0,5 dB/dB, sfatto | 0 % | 0 % |
+| sforzo simulato 0,3 dB/dB, sfatto | 4 % | 5 % |
+| andamento del −10 dB a 1/2/3/5/8/12 s | 5/17/34/60/73/89 | 9/26/43/74/87/96 |
+
+Oscillazione del guadagno a regime (deviazione standard sulle vocali da 5 s dopo il cambio, mediana): 1,23 → 1,35 dB
+sui cali di livello, 0,82 → 0,58 dB sull'allontanamento. 0,25 s sarebbe ancora più rapido ma muove di più il guadagno.
+Adottato 0,5 s come default dei modi parlati (Natural, Studio, Intimate, Broadcast, Transparent) e nei 45 preset parlati
+che usano la distanza con il valore di serie 1 s; Singing e Power Vocal restano a 1 s; le sessioni salvate tengono il
+loro valore.

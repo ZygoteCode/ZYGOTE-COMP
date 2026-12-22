@@ -20,7 +20,7 @@
     "distance": 0.9,
     "distanceGuard": 0.75,
     "distanceMaxGain": 15.0,
-    "distanceResponse": 1.0,
+    "distanceResponse": 0.5,
     "drive": 0.0,
     "inputGain": 0.0,
     "knee": 10.0,

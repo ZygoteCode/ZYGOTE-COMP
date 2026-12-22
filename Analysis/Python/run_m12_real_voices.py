@@ -39,7 +39,7 @@ FS = 48000
 EVERY = 48  # telemetry: one row per millisecond
 OUT = ROOT / "Analysis" / "Reports" / "generated" / "m12"
 REPORT = ROOT / "Analysis" / "Reports" / "M12_REPORT.md"
-SETTINGS = {"distance": 1.0, "distanceGuard": 0.75, "lift": 0.0}
+SETTINGS = dict({"distance": 1.0, "distanceGuard": 0.75, "lift": 0.0}, **json.loads(os.environ.get("M12_SETTINGS", "{}")))
 # M12_BAND=telephone: every case through a narrowband call (resampled to 8 kHz, 300-3400 Hz band-pass of
 # the 4th order, back to 48 kHz): no energy above 4 kHz, no high band for the tilt cue.
 BAND = os.environ.get("M12_BAND", "")
@@ -232,9 +232,12 @@ def measure(c: dict, exe: str) -> dict:
     for s in (1, 2, 3, 5, 8, 12):
         window = g[(t >= c["change"] + int(s * FS)) & (t < c["change"] + int((s + 0.5) * FS))]
         late.append(float(np.mean(window)) / drop if window.size else float("nan"))
+    settled = nuclei & (t > c["change"] + 5 * FS)
     return {"name": c["name"], "group": c["group"], "kind": c["kind"], "split": c["split"], "drop": drop,
             "fraction": float(np.mean(g[after])) / drop if after.any() else float("nan"),
-            "false_gain": float(np.mean(g[before])) if before.any() else 0.0, "course": late}
+            "false_gain": float(np.mean(g[before])) if before.any() else 0.0, "course": late,
+            # how much the gain moves once settled (standard deviation over the vowels from 5 s on, dB)
+            "wobble": float(np.std(g[settled])) if settled.sum() > 10 else float("nan")}
 
 
 def job(a) -> list[dict]:
@@ -255,15 +258,18 @@ def main():
     engines = [("0.4.0", str(renderer_path()))]
     if "--baseline" in sys.argv:
         engines.insert(0, ("0.3.1", sys.argv[sys.argv.index("--baseline") + 1]))
-    root, step = data_root(), 4 if "--quick" in sys.argv else 1
+    quick = "--quick" in sys.argv
+    root, step = data_root(), int(os.environ.get("M12_STEP", 4 if quick else 1))
     singers = sorted(p.name for p in (root / "VocalSet" / "extracted" / "FULL").iterdir() if p.is_dir())
     songs = sorted(str(p) for p in (root / "vocadito" / "extracted" / "Audio").glob("vocadito_*.wav"))
     speakers = [f"{g}{k:02d}" for g in "FM" for k in range(1, 11)]
     jobs = [("vs", i, s, engines) for i, s in enumerate(singers)][::step] + [("sp", i, s, engines) for i, s in enumerate(speakers)][::step] \
         + [("vd", i, s, engines) for i, s in enumerate(songs)][::step]
+    if os.environ.get("M12_ONLY"):  # e.g. M12_ONLY=sp: speech only (experiments)
+        jobs = [j for j in jobs if j[0] in os.environ["M12_ONLY"].split(",")]
     with ProcessPoolExecutor(min(8, max(2, (os.cpu_count() or 4) * 2 // 3))) as ex:
         rows = [r for part in ex.map(job, jobs) for r in part]
-    if step == 1:
+    if not quick:
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / "results.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
 
@@ -306,10 +312,10 @@ def main():
           "- La distanza è un modello del primo ordine (vedi M10), non registrazioni a più distanze.",
           "- Le mediane nascondono i singoli: alcuni cantanti non scuriscono il *piano*, e per loro il motore lo tratta come distanza.",
           "- I numeri sono guadagni del motore, non un giudizio d'ascolto.", ""]
-    if step == 1:
+    if not quick:
         REPORT.write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L[4:]))
-    print(f"{len(rows)} renders, {(dt.datetime.now() - started).total_seconds():.0f} s" + (f"; report: {REPORT}" if step == 1 else ""))
+    print(f"{len(rows)} renders, {(dt.datetime.now() - started).total_seconds():.0f} s" + (f"; report: {REPORT}" if not quick else ""))
 
 
 if __name__ == "__main__":
