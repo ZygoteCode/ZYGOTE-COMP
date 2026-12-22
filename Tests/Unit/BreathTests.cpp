@@ -201,3 +201,27 @@ TEST_CASE ("Breath control follows the global Amount and stays exact at Amount 0
     // Amount scales the attenuation in dB (energy weighting makes the change not exactly half).
     CHECK (changeDb (m.signal, half, breaths) > changeDb (m.signal, full, breaths) + 2.0);
 }
+
+TEST_CASE ("A fricative glued to a vowel is not a breath; the same sound after a pause is", "[breath][v0.4]")
+{
+    using zygote::dsp::BreathControl;
+    BreathControl b;
+    const double fs = 48000.0;
+    b.prepare (fs);
+    const double vowel = -20.0, floor = -70.0;
+    auto run = [&] (double seconds, double periodicity, double st, double body, double hi) {
+        double maxConf = 0.0;
+        for (int i = 0; i < (int) (seconds * fs); ++i)
+        {
+            b.process ({ true, st, vowel, floor, periodicity, body, hi, 0.0 }, 12.0);
+            maxConf = std::max (maxConf, b.confidence());
+        }
+        return maxConf;
+    };
+    run (0.5, 0.9, vowel, vowel - 3.0, vowel - 15.0);                                  // a vowel
+    const double glued = run (0.3, 0.2, vowel - 15.0, vowel - 15.0, vowel - 18.0);     // a long fricative right after it
+    run (0.3, 0.2, floor + 1.0, floor - 5.0, floor - 5.0);                             // a pause
+    const double breath = run (0.3, 0.2, vowel - 15.0, vowel - 15.0, vowel - 18.0);    // the same sound, now a breath
+    REQUIRE (glued == 0.0);
+    REQUIRE (breath > 0.5);
+}

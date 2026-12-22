@@ -417,3 +417,24 @@ sui cali di livello, 0,82 → 0,58 dB sull'allontanamento. 0,25 s sarebbe ancora
 Adottato 0,5 s come default dei modi parlati (Natural, Studio, Intimate, Broadcast, Transparent) e nei 45 preset parlati
 che usano la distanza con il valore di serie 1 s; Singing e Power Vocal restano a 1 s; le sessioni salvate tengono il
 loro valore.
+
+**Breath: fricative lunghe e respiri fischiati (punto 12).** Il generatore sintetico ha ora `long_fricatives`
+(/f/ e /h/ di 150–350 ms attaccate alla vocale, etichetta `fricative`) e `breath_whistle_db` (respiro con un fischio
+1,8–3,6 kHz). A Breath 12 dB la v0.3.1 abbassava le fricative lunghe di 0,5–1,0 dB e le aspirazioni vicine di 0,5–0,7
+dB. Correzione: un evento di rumore che comincia senza una pausa dalla vocale precedente (bande veloci del corpo e alta
+entro 3 dB dal rumore di fondo) è una fricativa attaccata, non un respiro, finché dura. (Prima prova: 40 ms dalla fine
+della vocale. La periodicità YIN e il livello a 30 ms durano oltre una pausa di 50 ms: ogni respiro risultava
+"attaccato" e nessuno veniva abbassato; trovato con una telemetria temporanea e corretto.)
+
+| Breath 12 dB | v0.3.1 | v0.4 |
+|---|---|---|
+| fricative lunghe (M / F, 0 ms) | −0,54 / −0,74 dB | 0,00 / +0,01 dB |
+| respiri nello stesso materiale (M / F) | −6,49 / −8,38 dB | −6,59 / −8,50 dB |
+| tabella M11 completa (3 corpora × 7 impostazioni) | — | identica (vocali di fine frase entro 0,02 dB) |
+| parlato vero (5 parlanti PTDB-TUG): riduzione media sulla voce entro 20 dB dal massimo | 0,47–0,84 dB | 0,01–0,09 dB |
+| parlato vero: fotogrammi di voce abbassati oltre 1 dB | 9,7–15,7 % | 0,2–1,6 % |
+
+Sul parlato vero la v0.3.1 toccava parti della voce (consonanti sorde attaccate alle vocali); ora quasi mai. I respiri
+fischiati restano un limite: un fischio forte quanto il rumore del respiro ne alza il livello e lo avvicina a quello
+della voce, così a Breath 12 dB il respiro scende di 3,7 dB invece di 6,7 (con il fischio 6 dB più forte: 2,4 dB).
+Breath a 0 (default) resta identico bit per bit.

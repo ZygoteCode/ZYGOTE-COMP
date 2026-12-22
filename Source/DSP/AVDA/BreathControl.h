@@ -30,6 +30,14 @@ namespace zygote::dsp
                * S(L_body - L_hi; -10, -4)            not a sibilant
                * (1 - plosive)
                * S(t_since_voice; 0.02, 0.06)         not glued to a vowel (/h/ inside a word)
+      glued    (v0.4) an event (base likeness, all the terms above but the last, over 0.3 with a 30 ms
+               hangover) that begins with no pause since the last vowel is a fricative glued to that
+               vowel (a long /f/ or /h/ inside a word): its likeness is 0 until it ends. A pause is the
+               fast body and high bands both falling to within 3 dB of the noise floor; a vowel is a
+               periodic frame within 20 dB of the vowel level. Breaths start after a pause. (v0.3
+               lowered 150-350 ms word-medial fricatives by 0.5-1.0 dB at a 12 dB depth on the
+               labelled corpus. A first version timed 40 ms from the vowel: YIN periodicity and the
+               30 ms level outlast a 50 ms pause, and every breath read as glued.)
       duration = S(run; 0.02, 0.05) (1 - S(run; 0.9, 1.3))
                  run grows while likeness > 0.3 and shrinks four times faster otherwise: shorter
                  events are consonants, longer ones are whispers or noise, not breaths. (With
@@ -70,6 +78,9 @@ public:
         sinceVoice = 0.0;
         confidenceValue = 0.0;
         demand = 0.0;
+        inEvent = glued = false;
+        eventHang = 0.0;
+        pausedSinceVowel = true;
     }
 
     /** Attenuation demand in dB (>= 0) for the given depth. */
@@ -79,14 +90,32 @@ public:
             sinceVoice = 0.0;
         else
             sinceVoice = std::min (sinceVoice + dt, 10.0);
+        if (in.periodicity >= kVoicedPeriodicity && in.vowelDb - in.shortTermDb < kVowelWithinDb)
+            pausedSinceVowel = false;
+        else if (std::max (in.bodyDb, in.hiDb) < in.floorDb + kPauseAboveFloorDb)
+            pausedSinceVowel = true;
 
-        const double likeness = (in.referenceValid ? 1.0 : 0.0)
-                              * smoothstep (in.vowelDb - in.shortTermDb, 6.0, 12.0)
-                              * smoothstep (in.shortTermDb - in.floorDb, 4.0, 10.0)
-                              * (1.0 - smoothstep (in.periodicity, 0.35, kVoicedPeriodicity))
-                              * smoothstep (in.bodyDb - in.hiDb, -10.0, -4.0)
-                              * (1.0 - clamp01 (in.plosive))
-                              * smoothstep (sinceVoice, 0.02, 0.06);
+        const double base = (in.referenceValid ? 1.0 : 0.0)
+                          * smoothstep (in.vowelDb - in.shortTermDb, 6.0, 12.0)
+                          * smoothstep (in.shortTermDb - in.floorDb, 4.0, 10.0)
+                          * (1.0 - smoothstep (in.periodicity, 0.35, kVoicedPeriodicity))
+                          * smoothstep (in.bodyDb - in.hiDb, -10.0, -4.0)
+                          * (1.0 - clamp01 (in.plosive));
+        // A noise event glued to the vowel before it is a fricative, for as long as it lasts (v0.4).
+        if (base > kRunThreshold)
+        {
+            if (! inEvent)
+            {
+                inEvent = true;
+                glued = ! pausedSinceVowel;
+            }
+            eventHang = kEventHangS;
+        }
+        else if (inEvent && (eventHang -= dt) <= 0.0)
+        {
+            inEvent = glued = false;
+        }
+        const double likeness = glued ? 0.0 : base * smoothstep (sinceVoice, 0.02, 0.06);
         if (likeness > kRunThreshold)
             run = std::min (run + dt, kMaxRunS);
         else
@@ -106,11 +135,14 @@ public:
     static constexpr double kVoicedPeriodicity = 0.65;
     static constexpr double kMaxRunS = 2.0;
     static constexpr double kRunThreshold = 0.3, kMinRunLo = 0.02, kMinRunHi = 0.05;
+    static constexpr double kEventHangS = 0.03, kVowelWithinDb = 20.0, kPauseAboveFloorDb = 3.0;
 
 private:
     double fs = 48000.0, dt = 1.0 / 48000.0;
     double aAttack = 0.0, aRelease = 0.0;
     double run = 0.0, sinceVoice = 0.0, confidenceValue = 0.0, demand = 0.0;
+    double eventHang = 0.0;
+    bool inEvent = false, glued = false, pausedSinceVowel = true;
 };
 
 } // namespace zygote::dsp

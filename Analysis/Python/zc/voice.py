@@ -98,7 +98,8 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
                sibilance_offset_db: float = -10.0, pop_probability: float = 0.35,
                pop_level_db: tuple = (0.0, 8.0), pop_freq_hz: tuple = (25.0, 60.0),
                pop_model: str = "pulse", noise_floor_db: float = -66.0, stress_db: float = 0.0,
-               syllable_jitter_db: float = 0.0, pop_hp_hz: float = 30.0, pop_hp_order: int = 2) -> Corpus:
+               syllable_jitter_db: float = 0.0, pop_hp_hz: float = 30.0, pop_hp_order: int = 2,
+               breath_whistle_db: float | None = None, long_fricatives: float = 0.0) -> Corpus:
     """style: 'speech' or 'singing'. sibilance_offset_db: /s/ RMS relative to vowel RMS.
     pop_level_db: range of the pop peak relative to the vowel RMS.
     pop_model: 'pulse' = air-pressure pulse t/tau * exp(1 - t/tau) (tau 4-12 ms) through the
@@ -108,9 +109,15 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
     syllable_jitter_db: standard deviation of an extra random level per syllable. Both default
     to 0, which leaves the corpus (and its random sequence) exactly as in v0.1.
     pop_hp_hz / pop_hp_order: the microphone/preamp high-pass of the 'pulse' pops (default 30 Hz,
-    2nd order, as in v0.1); a low-cut switch (80-120 Hz) moves a pop's energy above 60 Hz. The per-unit
+    2nd order, as in v0.1); a low-cut switch (80-120 Hz) moves a pop's energy above 60 Hz.
+    breath_whistle_db: a whistled breath, a gliding 1.8-3.6 kHz tone added to every breath at this
+    level relative to the breath noise (None: none). long_fricatives: probability, after a vowel in
+    speech, of a word-medial long fricative glued to it (/f/: flat noise 1.2-9 kHz, or /h/: noise
+    0.5-4 kHz, 150-350 ms, 14-22 dB below the vowel), labelled 'fricative'. Both draw from their own
+    random generator, so with the defaults the corpus is exactly as before. The per-unit
     level offset is stored as the vowel segment's value."""
     rng = np.random.default_rng(seed)
+    extra_rng = np.random.default_rng(seed + 7919)  # options that must not change the main sequence
     total = int(seconds * fs)
     out = np.zeros(total)
     segs: list[Segment] = []
@@ -184,6 +191,12 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
                 v = _vowel(rng, profile, vowel, dur, fs, f0, vibrato_hz=rng.uniform(5.5, 6.5),
                            vibrato_depth=0.015, am_depth=0.25, crescendo_db=rng.uniform(-4.0, 4.0))
             place(v * amp, "vowel_end" if last else "vowel", syl_db)
+            if long_fricatives > 0.0 and style == "speech" and not last and extra_rng.uniform() < long_fricatives:
+                d = extra_rng.uniform(0.15, 0.35)
+                kind = extra_rng.choice(["f", "h"])
+                lo, hi = (1200.0, 9000.0) if kind == "f" else (500.0, 4000.0)
+                fr = _band_noise(extra_rng, int(d * fs), lo, hi, fs) * _envelope(int(d * fs), fs, 0.02, 0.03)
+                place(fr * amp * db_to_amp(-extra_rng.uniform(14.0, 22.0)), "fricative")
             if style == "speech" and rng.uniform() < 0.25:
                 pos += int(rng.uniform(0.02, 0.06) * fs)  # short intra-phrase gap
         phrases.append(Segment("phrase", phrase_start, pos, phrase_db))
@@ -195,6 +208,12 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
             d = rng.uniform(0.2, min(0.6, pause - 0.15))
             br = _band_noise(rng, int(d * fs), 300.0, 2000.0, fs) * _envelope(int(d * fs), fs, 0.08, 0.12)
             level = -rng.uniform(16.0, 29.0)
+            if breath_whistle_db is not None:
+                t = np.arange(br.size) / fs
+                f0w = extra_rng.uniform(1800.0, 3000.0)
+                glide = f0w * (1.0 + 0.2 * t / max(t[-1], 1e-9))
+                tone = np.sin(2 * np.pi * np.cumsum(glide) / fs) * _envelope(br.size, fs, 0.08, 0.12)
+                br = br + tone * np.sqrt(np.mean(br ** 2) / np.mean(tone ** 2 + 1e-20)) * db_to_amp(breath_whistle_db)
             if pause_start < pos:
                 segs.append(Segment("pause", pause_start, pos))
             place(br * vrms * db_to_amp(phrase_db + level), "breath", level)
