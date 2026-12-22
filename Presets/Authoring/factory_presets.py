@@ -633,6 +633,11 @@ def main() -> None:
         params.update(V02.get(name, {}))
         params.update(overrides)
         params["mode"] = mode
+        # v0.4: the speech modes answer a change of distance in 0.5 s (dsp::modeDefaults); speech presets that
+        # use distance compensation with the former 1 s default follow (singing presets keep 1 s).
+        if (category != SG and mode in ("Natural", "Studio", "Intimate", "Broadcast", "Transparent")
+                and params["distance"] > 0.0 and params["distanceResponse"] == 1.0):
+            params["distanceResponse"] = 0.5
         uses = [label for key, label in (("syllable", "syllable leveling"), ("distance", "distance compensation"))
                 if params[key] > 0.0]
         new_engine = category == SD or name in V02 or any(params[k] > 0.0 for k in ("syllable", "distance"))

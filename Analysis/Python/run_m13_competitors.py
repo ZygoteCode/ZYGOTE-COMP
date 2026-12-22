@@ -44,6 +44,14 @@ WAVES_CACHE = os.environ.get("M13_WAVES_CACHE", "")
 TIMES = {"attack_ms": 8, "release_ms": 120, "ratio": 4, "knee_db": 6}  # shared where a processor has the control
 
 
+
+def selected(names) -> list[str]:
+    """M13_ONLY=ZYGOTE: run only the processors whose name contains one of the comma-separated words
+    (the stored results of the others are kept)."""
+    only = [w.strip() for w in os.environ.get("M13_ONLY", "").split(",") if w.strip()]
+    return [n for n in names if not only or any(w in n for w in only)]
+
+
 def compressors() -> dict[str, Processor]:
     """Every processor at ratio 4:1, attack 8 ms, release 120 ms, knee 6 dB where it has those controls
     (fixed-character units keep their own), make-up off; the drive sets how hard it works."""
@@ -179,7 +187,7 @@ def part_comp(pool) -> dict:
         print(f"  [comp] target {title}: threshold {value:.2f} dB -> vowel GR {got:.2f} dB, level spread {targets[title]:.2f} dB", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "comp_targets.json").write_text(json.dumps(targets))
-    return {r["name"]: r for r in pool.map(comp_job, list(compressors()))}
+    return {r["name"]: r for r in pool.map(comp_job, selected(compressors()))}
 
 
 # ------------------------------------------------------------------------------------------------- distance
@@ -265,7 +273,7 @@ def part_distance(pool) -> dict:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "distance_target.json").write_text(json.dumps({"target": float(np.median(vals))}))
     print(f"  [distance] target: {np.median(vals):.2f} of the level drop undone", flush=True)
-    return {r["name"]: r for r in pool.map(distance_job, list(distance_processors()))}
+    return {r["name"]: r for r in pool.map(distance_job, selected(distance_processors()))}
 
 
 # ------------------------------------------------------------------------------------------------- breath
@@ -324,7 +332,7 @@ def part_breath(pool) -> dict:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "breath_target.json").write_text(json.dumps(target))
     print(f"  [breath] targets: {target}", flush=True)
-    return {r["name"]: r for r in pool.map(breath_job, list(breath_processors()))}
+    return {r["name"]: r for r in pool.map(breath_job, selected(breath_processors()))}
 
 
 # ------------------------------------------------------------------------------------------------- room
@@ -399,7 +407,7 @@ def room_job(name: str) -> dict:
 
 
 def part_room(pool) -> dict:
-    return {r["name"]: r for r in pool.map(room_job, list(room_processors()))}
+    return {r["name"]: r for r in pool.map(room_job, selected(room_processors()))}
 
 
 # ------------------------------------------------------------------------------------------------- delivery
@@ -435,7 +443,7 @@ def delivery_job(name: str) -> dict:
 
 
 def part_delivery(pool) -> dict:
-    return {r["name"]: r for r in pool.map(delivery_job, ["ZYGOTE COMP (Delivery)", "Pro-L 2"])}
+    return {r["name"]: r for r in pool.map(delivery_job, selected(["ZYGOTE COMP (Delivery)", "Pro-L 2"]))}
 
 
 # ------------------------------------------------------------------------------------------------- main
@@ -450,7 +458,7 @@ def main():
         for part in wanted:
             started = dt.datetime.now()
             print(f"== {part}", flush=True)
-            results[part] = PARTS[part](pool)
+            results[part] = dict(results.get(part, {}), **PARTS[part](pool))
             results[part + "_time"] = started.isoformat(timespec="seconds")
             (OUT / "results.json").write_text(json.dumps(results, indent=1, default=float), encoding="utf-8")
     print(f"results: {OUT / 'results.json'}")

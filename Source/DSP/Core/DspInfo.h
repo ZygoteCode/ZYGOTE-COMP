@@ -7,8 +7,8 @@ namespace zygote::dsp
 struct DspInfo
 {
     static constexpr int major = 0;
-    static constexpr int minor = 3;
-    static constexpr int patch = 1;
+    static constexpr int minor = 4;
+    static constexpr int patch = 0;
 
     static const char* versionString() noexcept;
 };

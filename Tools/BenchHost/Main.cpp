@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <iostream>
 #include <map>
+#include <limits>
 #include <numeric>
 #include <thread>
 #include <vector>
@@ -108,6 +109,17 @@ std::unique_ptr<juce::AudioPluginInstance> load (const juce::String& path, const
 double leadingNumber (const juce::String& text, bool& ok)
 {
     auto t = text.trim().replaceCharacter (',', '.');
+    // "-Inf dB", "inf": the ends of a gain control, ordered like numbers.
+    if (t.startsWithIgnoreCase ("-inf") || t.startsWithIgnoreCase (juce::String (juce::CharPointer_UTF8 ("\xe2\x88\x92")) + "inf"))
+    {
+        ok = true;
+        return -std::numeric_limits<double>::infinity();
+    }
+    if (t.startsWithIgnoreCase ("inf") || t.startsWithIgnoreCase ("+inf"))
+    {
+        ok = true;
+        return std::numeric_limits<double>::infinity();
+    }
     const auto start = t.indexOfAnyOf ("-+.0123456789");
     ok = start >= 0;
     if (! ok)
@@ -135,15 +147,16 @@ juce::String setFromText (juce::AudioProcessorParameter& p, const juce::String& 
     // Bisection on the displayed number (monotonic parameters).
     auto numberAt = [&] (float v) { bool ok = false; const double x = leadingNumber (p.getText (v, 64), ok); return ok ? x : std::nan (""); };
     float lo = 0.0f, hi = 1.0f;
+    // Infinite ends ("-Inf dB") are kept as ends: the bisection orders them like numbers.
     const double a = numberAt (lo), b = numberAt (hi);
-    if (! std::isfinite (a) || ! std::isfinite (b) || a == b)
+    if (std::isnan (a) || std::isnan (b) || a == b)
         return shown;
     const bool rising = b > a;
     for (int i = 0; i < 40; ++i)
     {
         const float mid = 0.5f * (lo + hi);
         const double x = numberAt (mid);
-        if (! std::isfinite (x))
+        if (std::isnan (x))
             break;
         if ((x < target) == rising)
             lo = mid;

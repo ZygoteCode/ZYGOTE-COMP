@@ -91,8 +91,24 @@ I modi non sono semplici preset: cambiano costanti interne e regole del motore A
   guadagno; *Transformer-Inspired* satura solo le basse frequenze. Off o Drive 0 % = intatto.
 
 **Intestazione e barra in basso**
-- **AUTO GAIN** — compensazione di loudness lenta (≈10 s), utile per confronti A/B onesti.
+- **UNDO / REDO** (v0.4) — annulla e ripete le modifiche (anche Ctrl+Z, Ctrl+Shift+Z o Ctrl+Y). Un passo
+  per azione: il movimento di una manopola, un pulsante, un preset, un cambio di modo con i suoi valori,
+  APPLY RECOMMENDED, un cambio A/B. L'automazione del DAW e l'adattamento continuo di AUTO non entrano
+  nella cronologia.
+- **A / B / A>B** (v0.4) — due impostazioni complete da confrontare: clic su A o B per passare dall'una
+  all'altra, A>B (o B>A) copia quella attiva nell'altra. Lookahead, true peak, chiave esterna e
+  interruttori di ascolto sono comuni. Entrambe si salvano con la sessione.
+- **DELTA** (v0.4) — ascolto della sola differenza: elaborato meno originale (a loudness pareggiata se MATCH
+  è acceso). Serve a sentire esattamente cosa toglie o aggiunge il plugin. Solo per l'ascolto: spegnilo
+  prima del bounce.
+- **MATCH** (v0.4) — bypass a volume pareggiato: con BYPASS acceso l'originale suona alla stessa loudness
+  dell'elaborato (K-weighting, misurata sulla voce in 3 s), così il confronto è sul suono e non sul volume.
+- **AUTO GAIN** (accanto ad AUTO) — compensazione di loudness lenta (≈10 s), utile per confronti A/B onesti.
 - **BYPASS** — bypass senza clic (dissolvenza di 20 ms), collegato al bypass del DAW.
+- **EXT KEY** (v0.4, accanto al lookahead) — chiave esterna: il leveler e il controllo dei picchi seguono
+  l'ingresso side-chain del plugin (da collegare nel DAW); i motori di sillabe, distanza, respiri, de-ess e
+  pop continuano a seguire la voce. Senza segnale sulla side-chain il plugin usa il proprio ingresso e il
+  pulsante mostra "KEY: NONE".
 - **LOOKAHEAD** — Off (latenza zero) oppure 5 / 10 / 20 / 30 / 40 ms. Il DAW compensa la latenza.
   Conviene cambiarlo a trasporto fermo (durante la riproduzione il cambio è sfumato in 20 ms, ma
   alcuni DAW aggiornano la compensazione solo al riavvio). I preset non lo cambiano mai.
@@ -147,6 +163,9 @@ Quanto recupera, su voci vere (Distance 100 %, Effort Guard 75 %, da 2 s dopo il
 calo di 10 dB nelle note lunghe e nelle canzoni di cantanti allenati, 74 % nel parlato, 56 % in
 registrazioni di dilettanti; un cambio di sforzo vero viene annullato per lo 0–8 %. Nel parlato servono
 circa 4 secondi per recuperare metà del calo: per una voce che si muove di continuo abbassa **Response**.
+Dalla v0.4 i modi parlati (Natural, Studio, Intimate, Broadcast, Transparent) e i preset parlati partono da
+0,5 s: sui 20 parlanti di PTDB-TUG il calo di 10 dB recuperato sale dal 74 all'84 %, senza toccare di più
+i cambi di sforzo; Singing e Power Vocal restano a 1 s.
 
 Pagina **DISTANCE**:
 - **Max Gain** — guadagno massimo che il motore può aggiungere. In ogni caso alza solo una voce
@@ -183,7 +202,9 @@ non è attaccato a una vocale e dura più di una consonante ma meno di un passag
 ~1 s il motore lo lascia stare). Funziona a latenza zero; con LOOKAHEAD 20–40 ms prende anche
 l'inizio di ogni respiro. Misurato sul corpus etichettato (M11): con Breath −12 dB i respiri scendono
 di 6,7–9,0 dB a latenza zero e di 7,9–10,2 dB con lookahead 40 ms; con −20 dB di 9,2–13,9 e 11,2–16,6 dB.
-Vocali, finali di frase, sibilanti, aspirazioni e occlusive restano entro 0,1 dB.
+Vocali, finali di frase, sibilanti, aspirazioni e occlusive restano entro 0,1 dB. Dalla v0.4 un rumore che
+comincia senza una pausa dopo la vocale (una /f/ o /h/ lunga dentro una parola) non è un respiro: sul
+parlato vero la quota di voce abbassata di oltre 1 dB a Breath −12 dB scende dal 9,7–15,7 % allo 0,2–1,6 %.
 
 ## 9. Consegna: loudness e true peak (pagina DELIVERY)
 - **LOUDNESS TARGET** — porta l'uscita a una loudness integrata (ITU-R BS.1770 / EBU R128): −23 LUFS
@@ -191,6 +212,9 @@ Vocali, finali di frase, sibilanti, aspirazioni e occlusive restano entro 0,1 dB
   (piattaforme di streaming). Il guadagno si muove piano (al massimo 3 dB/s) e resta fermo nelle pause
   e nei respiri; dopo una ventina di secondi è a regime. Misurato: entro 0,3 LU dal target con il
   leveler del modo Broadcast, entro ~0,8 LU su materiale il cui livello deriva di 2 dB nel minuto.
+  Dalla v0.4 il target restituisce al guadagno la loudness che il limitatore TRUE PEAK toglie (misurata
+  all'ingresso e all'uscita del limitatore): a −14 e −16 LUFS l'errore massimo misurato scende da 1,06 a
+  0,20 LU (il limitatore lavora di più, quanto serve per arrivare al target).
 - **TRUE PEAK** — limitatore true peak sovracampionato alla fine della catena: nessun campione e
   nessun picco fra i campioni (come lo legge un misuratore BS.1770) supera il **Ceiling** (dBTP,
   predefinito −1). Aggiunge circa 2,3 ms di latenza (108 campioni a 48 kHz), dichiarati al DAW; i
@@ -198,8 +222,8 @@ Vocali, finali di frase, sibilanti, aspirazioni e occlusive restano entro 0,1 dB
 - **Lettura** — M (momentaneo), S (breve termine), I (integrato), LRA (escursione di loudness),
   TP max (picco true massimo), guadagno del target e limitazione in corso. **RESET METER** riparte
   da zero (integrato, LRA e picco).
-- Se il target chiede molta limitazione al ceiling, il risultato resta un po' sotto: abbassa il
-  target o tieni i picchi più bassi con il leveler.
+- Se il target chiede molta limitazione al ceiling, il limitatore lavora molto: con voci molto
+  dinamiche conviene tenere i picchi più bassi con il leveler.
 
 ## 10. AUTO
 Con **AUTO** attivo il plugin analizza solo la voce attiva (livelli, dinamica, variazione fra
@@ -208,7 +232,10 @@ regola soglia, ratio, de-ess, protezione pop, lift e SC HPF con isteresi. **Se m
 controllo, AUTO non lo tocca più**; **APPLY RECOMMENDED** applica subito tutti i valori consigliati e
 annulla queste esclusioni. Lo stato è visibile nella barra dei motori ("AUTO listening …",
 "AUTO active"). AUTO non stima genere, identità, emozioni o parole: solo grandezze acustiche.
-AUTO non tocca i controlli Syllable, Distance, Breath, Room né la pagina DELIVERY.
+Dalla v0.4 AUTO regola anche **Syllable** (più livellamento quando le sillabe variano più di 3 dB, fino a
+60 %) e **Distance** (acceso quando oltre il 5 % della voce suona come una voce lontana). Le sessioni salvate
+prima della v0.4 con AUTO acceso continuano come prima (senza Syllable e Distance) finché AUTO non viene
+riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
 
 ## 11. Preset
 - Barra in alto: **<** / **>** per scorrere, clic sul nome per il menu per categorie (con
@@ -255,21 +282,28 @@ AUTO non tocca i controlli Syllable, Distance, Breath, Room né la pagina DELIVE
 ## 14. Limiti noti
 - Senza lookahead, i primi istanti di un transitorio più rapido dell'attacco possono superare il
   Peak Ceiling, e il guadagno di una sillaba debole arriva dopo l'inizio della sillaba.
-- I pop con energia quasi tutta sopra 60 Hz vengono riconosciuti meno di frequente.
+- I pop con energia quasi tutta sopra 60 Hz vengono riconosciuti meno di frequente (i pop reali dopo un
+  passa-alto di 80–100 Hz sono trovati nell'87–95 % dei casi; una seconda banda è stata provata e scartata:
+  sulle voci gravi vere dava falsi allarmi).
+- Due persone sullo stesso microfono: quando una si allontana, l'altra riceve un po' del guadagno pensato
+  per la prima (0,5–3,5 dB misurati); un riferimento per voce basato sull'altezza è stato provato e
+  scartato (non distingue in modo affidabile due voci simili).
 - Syllable segue i nuclei vocalici, non le parole: sillabe molto veloci e legate vengono
   raggruppate; sussurri e fricative non sono sillabe per il motore (non vengono alzati).
 - Distance da solo non toglie il riverbero (serve Room, con LOOKAHEAD ≥ 20 ms); nelle stanze rumorose il margine sul rumore (voce almeno 12 dB
   sopra il rumore, rumore rialzato almeno 25 dB sotto la voce vicina) limita il recupero delle voci
   molto lontane; l'unico indizio di sforzo è il timbro: chi canta o parla piano **senza** scurire la voce
-  viene trattato come lontano, un registro più scuro e più piano viene trattato come sforzo, e in banda
-  telefonica o con le alte frequenze coperte dal rumore la protezione non vede lo sforzo (abbassa Max Gain
-  e usa LEARN CLOSE); gli allontanamenti che costano meno di ~5 dB sono lasciati al leveler.
-- Breath: un respiro fatto di rumore a banda stretta (un fischio) sembra intonato e resta com'è; con
-  valori alti può toccare la coda di una fricativa debole a inizio parola lunga più di ~100 ms.
+  viene trattato come lontano, un registro più scuro e più piano viene trattato come sforzo;
+  gli allontanamenti che costano meno di ~5 dB sono lasciati al leveler. In una chiamata a banda stretta
+  (8 kHz) la protezione funziona ancora (misurato: sforzo sfatto 0–34 %, la banda 3–4 kHz porta l'indizio).
+  Nelle stanze rumorose comanda il margine sul rumore.
+- Breath: un respiro con un fischio forte quanto il suo rumore viene abbassato circa la metà (3,7 dB invece
+  di 6,7 a −12 dB): il fischio ne alza il livello e lo avvicina a quello della voce.
 - Room riduce la coda ma non rende asciutta una voce lontana; la stima del tempo di riverbero si
   assesta in una decina di decadimenti (alcuni secondi di parlato con pause); non toglie il rumore
   della stanza; valori alti possono suonare artificiali.
-- Il target di loudness è ad anello aperto: con molta limitazione al ceiling resta un po' sotto.
+- CPU: nel confronto con i plugin commerciali (stessa macchina, stesso materiale) ZYGOTE COMP è il più
+  pesante: i rivelatori e i motori lavorano campione per campione anche quando non servono.
 - Distance è tarato e misurato anche su voci vere (cantanti, canzoni, parlato letto: `M12_REPORT.md`), ma
   gli allontanamenti sono simulati e nel parlato lo è anche lo sforzo: mancano registrazioni reali a più
   distanze e parlato piano/forte dello stesso parlante.

@@ -499,6 +499,16 @@ non viene più toccato (override) fino a "Apply Recommended", che applica tutto 
 override. Le transizioni passano per il normale smoothing dei parametri. Nessuna stima di genere,
 identità, emozione o contenuto linguistico.
 
+### 9.2 Syllable e Distance (v0.4)
+Statistiche in più: a ogni sillaba finita la dispersione del motore H, $\sigma_s = 1{,}25\,\mathrm{MAD}$ dei
+picchi di sillaba (istogramma a 0,25 dB), e la quota $q_d$ di tick attivi in cui il motore I legge distanza
+(deficit > 4 dB con evidenza di sforzo < 0,3). Raccomandazione (dopo almeno 30 sillabe; Transparent escluso):
+Syllable $= \mathrm{clamp}ig(s_{modo} + 0{,}15\,(	ilde\sigma_s - 3),\ 0,\ \max(s_{modo}, 0{,}6)ig)$ con
+$	ilde\sigma_s$ mediana; Distance $= \maxig(d_{modo},\ \mathrm{clamp}(0{,}4 + 2(q_d - 0{,}05),\ 0{,}4,\ 0{,}8)ig)$
+se $q_d > 0{,}05$. Isteresi 0,05. Ambito: una sessione salvata prima della v0.4 riceve `autoScope = 1` al
+caricamento (AUTO non tocca Syllable e Distance) finché AUTO non viene riacceso. [SCELTE DI PROGETTO: soglie
+non tarate su ascolti.]
+
 ---
 
 ## 10. Estensione v0.2: composizione dei nuovi motori
@@ -923,10 +933,17 @@ Abbassa i respiri udibili fino alla profondità Breath (0–20 dB) e lascia star
 e consonanti. Indizi relativi al parlante (RESEARCH §5: respiri 16–29 dB sotto il parlato, 200–600 ms,
 aperiodici, di solito nelle pause; aspirazione delle occlusive 7–13 dB sotto la vocale per 30–60 ms;
 /s/ e /ʃ/ dominate dalla banda sopra 3 kHz):
-$$\ell = \mathbb 1_{ref}\;S(L_v - L_{st};\,6,12)\;S(L_{st} - L_{fl};\,4,10)\;\big(1 - S(p;\,0{,}35,0{,}65)\big)\;S(V - H;\,-10,-4)\;(1 - c_P)\;S(t_v;\,0{,}02,0{,}06)$$
+$$\ell = \mathbb 1_{ref}\;S(L_v - L_{st};\,6,12)\;S(L_{st} - L_{fl};\,4,10)\;\big(1 - S(p;\,0{,}35,0{,}65)\big)\;S(V - H;\,-10,-4)\;(1 - c_P)\;S(t_v;\,0{,}02,0{,}06)\;(1 - g)$$
 con $L_{st}$ livello a 30 ms, $L_v$ livello dei nuclei vocalici del parlante (§12, 2 s di nuclei),
 $L_{fl}$ pavimento di rumore, $p$ periodicità YIN, $V - H$ bilanciamento corpo/acuti, $c_P$ confidenza
-delle plosive, $t_v$ tempo dall'ultimo frame periodico (non un /h/ attaccato a una vocale). Durata:
+delle plosive, $t_v$ tempo dall'ultimo frame periodico (non un /h/ attaccato a una vocale). **Attaccato**
+(v0.4): $g = 1$ per tutta la durata di un evento (prodotto dei primi sei fattori > 0,3, 30 ms di tenuta) che
+comincia **senza pausa** dall'ultima vocale; pausa = bande veloci del corpo e degli acuti entrambe entro 3 dB
+dal pavimento, vocale = frame periodico entro 20 dB dal livello delle vocali. È una fricativa attaccata
+(/f/ o /h/ lunga dentro una parola), non un respiro. (Primo tentativo: 40 ms dalla fine della vocale; la
+periodicità YIN e il livello a 30 ms durano oltre una pausa di 50 ms e ogni respiro risultava attaccato.)
+Sul corpus: fricative lunghe −0,5…−1,0 → 0,0 dB a Breath 12 dB, respiri invariati; parlato vero (5 parlanti
+PTDB-TUG): fotogrammi di voce abbassati oltre 1 dB dal 9,7–15,7 % allo 0,2–1,6 %. Durata:
 $run$ cresce mentre $\ell > 0{,}5$ e cala quattro volte più in fretta;
 $d = S(run;\,0{,}04,0{,}08)\,(1 - S(run;\,0{,}9,1{,}3))$ (più corto è una consonante, più lungo un
 sussurro o un rumore). Domanda $= \mathrm{Breath}\cdot\ell\cdot d$, attacco 10 ms, rilascio 40 ms; passa
@@ -985,7 +1002,13 @@ oblio (τ 20 s, istogramma a 0,1 LU, stesso gating), e porta il guadagno a $\mat
 a non più di 3 dB/s in salita e 6 dB/s in discesa, solo mentre la voce è attiva (nelle pause e nei
 respiri il guadagno resta fermo e il rumore non si gonfia). Prima versione: media della potenza
 pesata sulla sola voce attiva, a 0,8–0,9 LU dalla misura BS.1770 per via del gating diverso (misurato).
-Ad anello aperto: se il target richiede molta limitazione true-peak il risultato resta un po' sotto.
+**Anello chiuso sul limitatore (v0.4, §16.4)**: la stessa loudness scorrevole, su una finestra corta (τ 3 s),
+è misurata sul segnale che entra nel limitatore true peak ($L_{in}$) e su quello che ne esce ($L_{out}$);
+$D = \mathrm{clamp}(L_{in} - L_{out},\ 0,\ 4)$ dB è la loudness che il limitatore toglie, restituita al guadagno:
+$g^* = \mathrm{target} - L + D$. Senza limitatore (o senza target) $D = 0$ e il guadagno è quello ad anello
+aperto. Un primo tentativo con la finestra di 20 s superava il target di 0,6 LU sul canto: la finestra
+ricordava la limitazione pesante dei primi secondi (guadagno ancora alto) e teneva su il guadagno. Errore
+massimo misurato a −14 / −16 LUFS: da 1,06 a 0,20 LU (M11); −23 LUFS invariato.
 **Limitatore true peak**: rivelatore 4× a ogni frequenza di campionamento con vertice della parabola
 sui massimi locali (mai sotto la griglia che un misuratore legge) e una guardia vicino a Nyquist (filtro
 a campana modulato a fs/2: l'interpolatore corto non rappresenta il contenuto oltre 0,40 fs; costa un
@@ -994,6 +1017,31 @@ massimo scorrevole su 2 × 8 campioni e media a tenuta su 1,5 ms (piena riduzion
 di interpolazione quando il picco arriva), rilascio 80 ms; latenza 28 + W + 8 campioni (108 a 48 kHz,
 2,25 ms) riportata all'host; passaggio esatto (bit per bit) mentre non riduce. Lo stadio è l'ultimo
 prima del bypass, che resta l'ingresso ritardato della stessa latenza.
+
+## 17. Ascolto e chiave esterna (v0.4)
+### 17.1 Delta
+Uscita $= y - \delta\,g_m\,u$ con $y$ elaborato (dopo target e true peak), $u$ ingresso ritardato della
+stessa latenza (il segnale di bypass), $g_m$ il guadagno di MATCH (1 se spento) e $\delta$ una rampa lineare di
+20 ms verso 0 o 1. Spento: identità esatta.
+### 17.2 Bypass a loudness pareggiata (MATCH)
+Potenze pesate K di $y$ e di $u$ (filtri propri), medie esponenziali τ 3 s aggiornate solo durante la voce
+(fase attiva, non basso livello); $g_m = \mathrm{clamp}(\sqrt{\bar P_y/\bar P_u},\ -24,\ +24\ \mathrm{dB})$ applicato
+dopo 0,5 s di voce misurata (peso $1 - e^{-1/6}$), con una costante di 0,1 s; spento, $g_m$ torna a 1 e viene
+fissato a 1 esatto sotto $10^{-9}$. Il bypass suona $g_m\,u$.
+### 17.3 Chiave esterna
+Con EXT KEY e un segnale sulla side-chain (bus opzionale mono o stereo), il rivelatore del leveler e quello dei
+picchi leggono la chiave $k$ al suo livello, attraverso lo stesso passa-alto del sidechain, senza le maschere
+degli eventi e senza i guadagni pre (sillabe, distanza), che appartengono alla voce: $P_{lev} = \overline{HP(k)^2}$,
+picco $= \max|HP(k)|$. Il limitatore di sicurezza resta sul picco della voce (protegge l'uscita). Sillabe,
+distanza, respiri, de-ess e plosive seguono la voce. Senza chiave: il percorso è quello di sempre, bit per bit.
+
+### 17.4 Annulla, ripeti e A/B (lato plugin)
+`EditHistory`: un passo = un'azione conclusa (gesto di un controllo dell'editor, oppure un'azione composta
+racchiusa fra beginAction/endAction: preset, modo, APPLY RECOMMENDED, cambio A/B); per ogni parametro toccato
+salva valore prima e dopo, così annulla e ripeti toccano solo quei parametri. Esclusi: bypass, delta, match;
+l'automazione del DAW (nessun gesto) e l'adattamento di AUTO (contesto ignorato). A/B: due insiemi completi dei
+parametri di suono; lookahead, true peak e chiave esterna sono comuni; il cambio è un passo annullabile; lo
+slot inattivo è salvato nella sessione (per ID, valori in chiaro).
 
 ## 8. Baseline convenzionali per i confronti
 Implementate in `DSP/Dynamics/BaselineCompressor` con le stesse primitive, così i confronti

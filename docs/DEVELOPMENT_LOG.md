@@ -446,3 +446,14 @@ mediana sopra 3 dB (voce letta uniforme), al massimo 0,6, dopo almeno 30 sillabe
 della voce è "distanza", fino a 0,8 al 25 %. Transparent resta com'è. Le sessioni salvate prima della v0.4 con AUTO
 acceso mantengono l'ambito di prima (AUTO non tocca Syllable e Distance) finché AUTO non viene riacceso: suonano come
 prima. Audio identico (sono solo statistiche). Le regole sono scelte di progetto, non tarate su ascolti.
+
+**Più voci sullo stesso microfono (punto 10): misurato, non adottato.** Nuova prova (`twovoices.py`): due parlanti
+PTDB-TUG che si alternano frase per frase, dopo 24 s uno dei due si allontana (−10 dB, oppure 8 → 40 cm cardioide).
+Con un solo riferimento il parlante fermo (A) riceve 0,5–3,5 dB di guadagno falso dopo il cambio e quello che si
+allontana (B) ne riceve meno che da solo (1,1–2,8 dB su un calo di 10 dB): il guadagno passa da una frase all'altra.
+Provato un riferimento per voce (fino a tre motori, voce decisa sull'altezza mediana dei primi 0,3 s di voce di ogni
+frase, guadagno più basso finché la voce non è decisa): con M01+F01 migliora molto (A 0,5 dB invece di 1,7–3,5; B 4,1 /
+6,8 dB invece di 2,8 / 6,3), ma con F03+M05 B scende a 0,5 dB (assegnazioni che cambiano da una frase all'altra
+sporcano i riferimenti prima dello spostamento) e con due voci maschili o due femminili simili compaiono guadagni falsi
+anche prima del cambio (fino a 1,3 dB). L'altezza da sola non riconosce i parlanti in modo affidabile: tolto. Il
+lavoro resta da riprendere con un riconoscimento del timbro (non solo dell'altezza).

@@ -4,6 +4,89 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.4.0] — 2026-12-22
+
+Measured for the first time against real commercial plug-ins; undo, A/B and honest comparisons inside the
+plug-in; closed-loop delivery; fixes found by the measurements.
+
+### Added
+- **Undo / redo** (UNDO, REDO; Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y). One step per action: a knob gesture, a
+  button, a preset, a mode switch with its settings, APPLY RECOMMENDED, an A/B switch. Host automation and
+  the continuous AUTO adaptation are not recorded.
+- **A/B compare** (A, B, A>B / B>A). Each slot keeps a complete set of the sound controls; lookahead, true
+  peak, the external key and the monitoring switches are shared. Both slots are saved with the session.
+- **DELTA**: listen to what the processing changes (processed minus original; at matched loudness when
+  MATCH is on).
+- **MATCH**: loudness-matched bypass. BYPASS plays the original at the loudness of the processed signal
+  (K-weighted, measured on the voice over 3 s), so a comparison is about sound, not level.
+- **External side-chain (EXT KEY)**: an optional mono or stereo side-chain input keys the leveler and the
+  peak control; the syllable, distance, breath, de-ess and plosive engines keep following the voice. Without
+  a side-chain signal the plug-in keeps using its own input and the switch reads "KEY: NONE".
+- **AUTO adapts Syllable and Distance** too: more syllable leveling for a voice whose syllables vary more
+  than 3 dB, Distance on when more than 5 % of the voice reads as a distant voice. Sessions saved before
+  0.4.0 with AUTO on keep the previous AUTO behaviour until AUTO is switched on again.
+- `Tools/BenchHost` (`zygote_bench_host`): renders audio through any installed VST3 plug-in without a user
+  interface (pre-roll, real-time pacing, latency compensation, parameter read-back at the end of a render).
+  `run_m13_competitors.py` and `m13_report.py` compare ZYGOTE COMP with the installed products at equal
+  work; reports that name products stay on the measuring machine (`Analysis/Reports/private/`, not in git).
+- Measurement options: telephone band and noisy room for M12; long fricatives, whistled breaths and low-cut
+  pops in the synthetic corpus (defaults unchanged).
+
+### Changed
+- **Closed-loop loudness target.** The target gain now gives back the loudness the true-peak limiter takes
+  away, measured on short windows at the limiter's input and output. Worst error at −14 / −16 LUFS: 1.06 LU
+  → 0.20 LU. The limiter works harder (peak reduction 5.2 → 7.7 dB on loud speech), as the target requires.
+  −23 LUFS and every setting without the limiter or the target are unchanged.
+- **Faster distance compensation in speech.** Distance Response is 0.5 s (was 1 s) in the speech modes
+  (Natural, Studio, Intimate, Broadcast, Transparent) and in the 45 speech presets that used the default.
+  On the 20 PTDB-TUG talkers: +10 points of a 10 dB drop recovered, +5 / +7 points of a cardioid / omni
+  move, vocal-effort changes left alone as before (0 % and 5 % undone), on both halves of the talkers.
+  Singing and Power Vocal keep 1 s; saved sessions keep their value.
+- **Breath control leaves fricatives alone.** A noise that starts with no pause after a vowel (a long /f/ or
+  /h/ inside a word) is no longer treated as a breath. On real speech the share of voice frames lowered by
+  more than 1 dB at Breath 12 dB drops from 9.7–15.7 % to 0.2–1.6 %; breaths are lowered as before.
+- Header: UNDO / REDO, A/B and DELTA / MATCH / BYPASS; AUTO GAIN moved next to AUTO; EXT KEY next to
+  LOOKAHEAD. Saved-state version 4.
+
+### Measured against commercial products (M13; product names withheld here)
+Seven commercial vocal compressors (two analogue emulations, a modern digital compressor in two versions,
+an adaptive compressor, a channel-strip compressor), two automatic level riders, two breath removers, three
+de-reverb tools and a true-peak limiter, all installed on the development machine, rendered headless on the
+same material. Equal-work calibration, then side effects. Synthetic labelled voices for compression, breath
+and room; real voices (VocalSet, PTDB-TUG) for distance.
+- **Compression, at the same evenness of level:** the most even phrases (phrase range 2.8 dB against
+  3.2–3.8), breaths and pauses raised the least (3.8 / 4.1 dB against 4.7–6.7 / 4.9–7.9), the lowest
+  distortion (THD+N −141 dB against −38 to −103), zero latency. Not the best: syllable spread (1.62 dB
+  against 1.49–1.58) and **CPU, the highest of all** (several times the others in the same run).
+- **Distance and effort:** every compressor and rider undid real changes of vocal effort as much as level
+  drops (60–83 % undone); ZYGOTE COMP undid 7 % (long notes), 39 % (scales) and 21 % (speech) while
+  recovering 64–80 % of the level drops.
+- **Breath:** the same breath reduction as the best dedicated breath remover with the same small side
+  effects, at zero latency instead of 200 ms. One AI-based breath tool did not react to the synthetic
+  breaths at all: that row is not meaningful.
+- **Room:** behind the AI de-reverb tools. ZYGOTE COMP removes 3–10 dB of the reverberant tail and moves
+  the sound slightly away from the direct sound (cepstral distance +0.06 to +0.27 dB); the best tools remove
+  13–30 dB and come closer to it.
+- **Delivery:** within 0.2 LU of the target at zero latency; the reference limiter, with its gain set by
+  hand to the target, is exact but adds 3115 samples of latency.
+- Not measurable headless: the plug-ins of one vendor (they hang while loading without a user interface).
+  No listening tests: these are measurements, not perceptual judgements.
+
+### Investigated, not adopted
+- A second pop-detection band above 60 Hz: no gain on the synthetic worst case, new false alarms on a low
+  male singer; real low voices overlap the features of such pops.
+- An AVX2 build: 1–3 % faster on this code, not worth a second binary.
+- A second effort cue (1–3 kHz tilt) for band-limited audio: no measurable effect (narrowband calls keep the
+  cue in 3–4 kHz; in noisy rooms the noise margin decides).
+- One distance reference per talker for several voices on one microphone: pitch alone does not tell the
+  talkers apart reliably (good for one man and one woman, wrong for two similar voices). Left for a
+  timbre-based version.
+
+### Known limitations
+- A strongly whistled breath is lowered about half as much as a plain one.
+- A voice that sings softer without a darker timbre is still treated like a voice that moved away.
+- With two talkers on one microphone, the one who did not move receives some gain meant for the other.
+
 ## [0.3.1] — 2026-12-21
 
 Distance compensation tuned and checked on real voices.

@@ -7,12 +7,15 @@ differently from the vowels it levels, brings **strong and weak syllables to one
 takes part of the room away again), lowers **breaths**, and delivers to a **loudness target** under a
 **true-peak ceiling**.
 
-![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.3.png)
+![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.4.png)
 
-> **Status: v0.3.1.** The engine is verified by 134 automated tests and by measurements on labelled
-> synthetic vocal material (synthetic voice, first-order room and microphone model). Distance
-> compensation was also tuned and checked on real voices (20 singers, amateur songs, 20 speakers). It
-> has **not yet** been validated with listening tests. Feedback is welcome.
+> **Status: v0.4.0.** The engine is verified by 142 automated tests, by measurements on labelled
+> synthetic vocal material (synthetic voice, first-order room and microphone model) and, for distance
+> compensation, on real voices (20 singers, amateur songs, 20 speakers). Since 0.4 it is also **measured
+> against the commercial plug-ins installed on the development machine** (seven vocal compressors, two
+> level riders, two breath removers, three de-reverb tools, a true-peak limiter): see
+> [Measured against commercial plug-ins](#measured-against-commercial-plug-ins-m13). It has **not yet**
+> been validated with listening tests. Feedback is welcome.
 
 ---
 
@@ -44,6 +47,11 @@ documented, explainable rules on features measured in dB. No neural networks, no
 machine-learning dependency.
 
 ## Highlights
+
+- **New in 0.4**: undo / redo, A/B compare, **DELTA** (hear only what the processing changes),
+  **MATCH** (bypass at the processed loudness), an **external side-chain**, a loudness target that closes
+  the loop around the true-peak limiter (within 0.2 LU), faster distance compensation in speech, breath
+  control that leaves fricatives alone, and AUTO for Syllable and Distance.
 
 - **Cooperating engines**: peak control, vocal leveling, articulation preservation, sibilance
   protection, plosive management, phrase memory, gain coordination, **syllable-synchronous gain** and
@@ -171,6 +179,30 @@ window and moves the gain slowly, holding it in pauses and breaths. The true-pea
 on a 4x grid with parabolic refinement and a near-Nyquist guard, applies a lookahead hold, and adds
 about 2.3 ms of latency (reported to the host); it passes the signal bit-exactly while not reducing.
 
+## Measured against commercial plug-ins (M13)
+
+`Tools/BenchHost` renders the same files through every installed VST3 plug-in without a user interface
+(latency removed, settings read back at the end of each render: one product rewrites its own settings
+after about 6 s and is given a 10 s pre-roll). Each product is calibrated to do **the same work** as ZYGOTE
+COMP (bisection on its main control), then the side effects are compared. Synthetic labelled voices for
+compression, breath and room; real voices for distance. Product names are withheld here (licence terms);
+the full report stays on the measuring machine. No listening tests: these are measurements.
+
+| Test | ZYGOTE COMP | the commercial products |
+|---|---|---|
+| Compression at equal evenness of level: phrase range (dB, lower is better) | **2.8** | 3.2–3.8 (7 compressors) |
+| Breaths / pauses raised by the release (dB, lower is better) | **3.8 / 4.1** | 4.7–6.7 / 4.9–7.9 |
+| THD+N at −18 dBFS | **−141 dB** | −38 to −103 dB |
+| Syllable spread after compression (dB, lower is better) | 1.62 | **1.49**–1.58 |
+| CPU in the same run | **the highest** | several times lower |
+| Real changes of vocal effort undone by distance/level riding (lower is better) | **7–39 %** | 60–83 % (compressors and two riders) |
+| Level drops recovered (real voices) | 64–80 % | 52–78 % |
+| Breath reduction at equal depth: side effects on vowels, consonants, sibilants | within 0.1 dB, **zero latency** | best dedicated tool equal, 200 ms latency; an AI tool did not detect the synthetic breaths |
+| Room: reverberant tail removed / closeness to the direct sound | 3–10 dB, slightly farther | AI tools: 13–30 dB and closer (**better**) |
+| Loudness target, error at −14 / −16 LUFS with −1 dBTP | within 0.2 LU, zero latency | reference limiter set by hand: exact, 3115 samples of latency |
+
+Not measurable: the plug-ins of one vendor hang while loading without a user interface.
+
 ## Measured results
 
 ### Syllables and distance (M10, labelled synthetic material)
@@ -296,7 +328,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.3.1-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.4.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -309,7 +341,9 @@ Sessions and presets saved with 0.1 open in 0.2 and sound exactly as before (eve
 starts off). Sessions and presets from 0.2 open in 0.3 with Breath, Room
 Reduction, the loudness target and TRUE PEAK off. A distance reference learned with an older version
 keeps its level; its timbre is measured differently since 0.3.1 and is learned again from the close
-voice.
+voice. Sessions from 0.3 open in 0.4 with the new monitoring switches off, the external key off and A
+and B equal; with AUTO on they keep the 0.3 AUTO behaviour. The speech modes and speech presets now
+start from a 0.5 s Distance Response; saved sessions keep their own value.
 
 ## Quick start
 
@@ -369,6 +403,11 @@ pop protection, lift and sidechain filtering.
 | Auto Gain | slow, loudness-based make-up gain (~10 s) |
 | AUTO / Apply Recommended / Auto Amount | automatic adaptation, see below |
 | Bypass | click-free host bypass (20 ms crossfade) |
+| **UNDO / REDO** | undo and redo of your edits (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y): one step per action (a knob gesture, a preset, a mode switch, an A/B switch); host automation and AUTO are not recorded |
+| **A / B / A>B** | two complete settings to compare, copy one to the other; both saved with the session (lookahead, true peak, external key and monitoring are shared) |
+| **DELTA** | listen to what the processing changes: processed minus original (at matched loudness with MATCH) |
+| **MATCH** | loudness-matched bypass: BYPASS plays the original at the loudness of the processed signal |
+| **EXT KEY** | external side-chain for the leveler and the peak control (optional mono or stereo side-chain input); the other engines follow the voice |
 
 ## AUTO mode
 
@@ -376,8 +415,10 @@ AUTO analyses only active voice — level distribution, dynamic range, phrase-to
 sibilance, pops, low-frequency balance and noise floor — and, once enough voice has been heard
 (≈10 s), adjusts threshold, ratio, de-essing, pop protection, lift and sidechain HPF with hysteresis.
 A control you move yourself is never touched again by AUTO; **Apply Recommended** applies everything
-at once and clears those overrides. AUTO never tries to infer gender, identity, emotion or words, and
-it does not touch the syllable and distance controls.
+at once and clears those overrides. AUTO never tries to infer gender, identity, emotion or words.
+Since 0.4 it also sets **Syllable** (more leveling when the syllables vary by more than 3 dB) and
+**Distance** (on when more than 5 % of the voice reads as a distant voice); a session saved with AUTO on
+by an older version keeps the older behaviour until AUTO is switched on again.
 
 ## Presets
 
@@ -406,9 +447,9 @@ bit-for-bit reproducibility).
 |---|---|
 | Format | VST3 (Windows x64), Standalone |
 | Latency | 0 samples by default; with lookahead `round(ms × fs / 1000)` samples (e.g. 960 at 48 kHz for 20 ms), reported to the host |
-| Channels | mono → mono, stereo → stereo (linked gain) |
+| Channels | mono → mono, stereo → stereo (linked gain); optional mono or stereo side-chain input (EXT KEY) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
-| Parameters | 44 (state version 3; older sessions are migrated) |
+| Parameters | 47 (state version 4; older sessions are migrated) |
 | CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); room reduction and true peak cost only while on |
 | Loudness | ITU-R BS.1770-4 / EBU R128 meter (EBU Tech 3341 / 3342 cases pass), targets −23 / −19 / −16 / −14 LUFS, true-peak ceiling −9…0 dBTP |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
@@ -487,15 +528,17 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
   with LOOKAHEAD 20 ms or more, but cannot make a far voice dry); in noisy rooms the noise margin
   limits the correction of very distant voices and the room noise in distant passages rises with the
   gain. Timbre is the only cue for effort: a singer or talker who gets softer without getting darker is
-  treated as distant, a darker and softer register as effort, and on narrow-band (telephone) audio, or
-  when room noise covers the voice above 3 kHz, the guard cannot see effort (use a lower Max Gain and
-  LEARN CLOSE). In speech half of a level drop takes about 4 s to recover: lower *Response* for a talker
-  who keeps moving. Distance changes that cost less than about 5 dB are left to the leveler.
-- Pops whose energy lies almost entirely above 60 Hz are detected less reliably.
-- Breath: breaths made of narrow-band (whistling) noise read as voiced and are left alone; at high
-  settings the tail of a weak word-initial fricative longer than ~100 ms can be lowered slightly.
-- The loudness target is open-loop: when it needs heavy true-peak limiting the result falls slightly
-  short. The room-reduction STFT and the true-peak limiter raise the CPU cost while they are on.
+  treated as distant and a darker and softer register as effort (narrow-band calls keep the cue in the
+  3–4 kHz band: measured). Distance changes that cost less than about 5 dB are left to the leveler.
+- Two talkers on one microphone: when one moves away, the other receives part of the gain meant for
+  the first (0.5–3.5 dB measured). A per-talker reference based on pitch was tried and left out.
+- Pops whose energy lies almost entirely above 60 Hz are detected less reliably (real pops behind an
+  80–100 Hz low-cut are found 87–95 % of the time).
+- Breath: a breath with a whistle as loud as its noise is lowered about half as much as a plain one.
+- Room reduction removes less reverberation than the AI de-reverb tools measured in M13 and moves the
+  sound slightly away from the direct sound.
+- **CPU**: in the comparison with commercial plug-ins (same machine, same material) ZYGOTE COMP was the
+  heaviest; the analysis runs sample by sample even for engines that are switched off.
 - Windows only for now; the binary is not code-signed.
 
 ## License
