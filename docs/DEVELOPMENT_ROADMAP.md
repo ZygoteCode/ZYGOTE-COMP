@@ -139,3 +139,22 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
 3. **pluginval / validatore Steinberg**: download e build da approvare.
 4. Test di ascolto in DAW: richiedono l'orecchio del proprietario (o di ascoltatori) — l'harness
    automatico non li sostituisce.
+5. **Pubblicare i nomi dei prodotti nel confronto M13**: oggi i risultati con i nomi restano in
+   `Analysis/Reports/private/` (fuori da git); README e note di rilascio li citano senza nomi.
+
+## v0.4.0 — confronto con i prodotti veri e punti 7–20 (2026-12-22)
+| Punto | Stato |
+|---|---|
+| 1 Confronto misurato con i plug-in commerciali installati | fatto (M13, host `Tools/BenchHost`); Waves V16 non misurabili senza interfaccia |
+| 7 Taratura dei rivelatori su voci vere | in parte: pop e respiri verificati su PTDB-TUG / VocalSet; sibilanti e articolazione ancora su corpus sintetico |
+| 8 Distanza più rapida nel parlato | fatto (Response 0,5 s nei modi parlati) |
+| 9 Secondo indizio di sforzo | misurato, non adottato (nessun effetto misurabile) |
+| 10 Più voci sullo stesso microfono | misurato, non adottato (l'altezza da sola non basta): serve un riconoscimento del timbro |
+| 11 Stanza: prime riflessioni, meno artefatti | aperto: dietro agli strumenti di de-reverb basati su IA (M13) |
+| 12 Respiri fischiati e fricative lunghe | fricative fatte; respiri fischiati: limite misurato |
+| 13 Pop sopra 60 Hz | misurato, non adottato (falsi allarmi sulle voci gravi vere) |
+| 14 Target di loudness ad anello chiuso | fatto (errore massimo 0,20 LU) |
+| 15 AUTO per Syllable e Distance | fatto |
+| 16 CPU / AVX2 | AVX2 misurato (1–3 %), non adottato; CPU resta il punto più debole nel confronto |
+| 17 Side-chain esterno | fatto |
+| 18–20 Annulla/ripeti, A/B, delta e bypass pareggiato | fatti |

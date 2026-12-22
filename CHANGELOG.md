@@ -55,20 +55,23 @@ de-reverb tools and a true-peak limiter, all installed on the development machin
 same material. Equal-work calibration, then side effects. Synthetic labelled voices for compression, breath
 and room; real voices (VocalSet, PTDB-TUG) for distance.
 - **Compression, at the same evenness of level:** the most even phrases (phrase range 2.8 dB against
-  3.2–3.8), breaths and pauses raised the least (3.8 / 4.1 dB against 4.7–6.7 / 4.9–7.9), the lowest
-  distortion (THD+N −141 dB against −38 to −103), zero latency. Not the best: syllable spread (1.62 dB
-  against 1.49–1.58) and **CPU, the highest of all** (several times the others in the same run).
+  3.2–3.8), breaths and pauses raised the least (3.8 / 4.1 dB against 4.7–6.7 / 4.9–7.9), zero latency.
+  Not the best: distortion (THD+N −141 dB; two products reach −148 dB, the other five −50 to −89 dB),
+  syllable spread (1.62 dB against 1.49–1.58) and **CPU, the highest of all** (several times the others in
+  the same run).
 - **Distance and effort:** every compressor and rider undid real changes of vocal effort as much as level
-  drops (60–83 % undone); ZYGOTE COMP undid 7 % (long notes), 39 % (scales) and 21 % (speech) while
-  recovering 64–80 % of the level drops.
+  drops (60–83 % undone); ZYGOTE COMP undid 7 % (long notes), 41 % (scales) and 21 % (speech) while
+  recovering 69–87 % of the level drops.
 - **Breath:** the same breath reduction as the best dedicated breath remover with the same small side
   effects, at zero latency instead of 200 ms. One AI-based breath tool did not react to the synthetic
   breaths at all: that row is not meaningful.
 - **Room:** behind the AI de-reverb tools. ZYGOTE COMP removes 3–10 dB of the reverberant tail and moves
   the sound slightly away from the direct sound (cepstral distance +0.06 to +0.27 dB); the best tools remove
   13–30 dB and come closer to it.
-- **Delivery:** within 0.2 LU of the target at zero latency; the reference limiter, with its gain set by
-  hand to the target, is exact but adds 3115 samples of latency.
+- **Delivery:** within 0.16 LU of the target at zero latency; the reference limiter, with its gain set
+  by hand to the target, is exact but adds 3115 samples of latency.
+- THD+N in this comparison is measured on a settled tone (the last 2 s of 6 s): a first version read the
+  same build at −141 or −105 dB depending on when its settings arrived, and favoured ZYGOTE COMP.
 - Not measurable headless: the plug-ins of one vendor (they hang while loading without a user interface).
   No listening tests: these are measurements, not perceptual judgements.
 

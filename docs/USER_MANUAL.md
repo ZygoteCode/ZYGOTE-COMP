@@ -274,7 +274,8 @@ riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
   collegato: immagine stereo invariata). Frequenze: 44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz.
 - CPU misurata (caso peggiore con **tutti** gli stadi accesi, lookahead 20 ms, stereo, un core del
   sistema di sviluppo): 6,2–7,2 % a 44,1/48 kHz, 11–13 % a 96 kHz, 19–23 % a 192 kHz
-  (`Analysis/Reports/PERF_v0.3.1.md`). Room e TRUE PEAK costano circa 1,3 % ciascuno a 48 kHz e girano
+  (`Analysis/Reports/PERF_v0.3.1.md`; la 0.4.0 è uguale entro il rumore di misure alternate,
+  `PERF_v0.4.0.md`). Room e TRUE PEAK costano circa 1,3 % ciascuno a 48 kHz e girano
   solo da accesi; l'analisi degli altri motori gira anche quando sono spenti, così attivarli è immediato.
 - Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
   anche con tutti i motori 0.2 e il lookahead attivi).

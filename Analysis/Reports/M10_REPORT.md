@@ -1,6 +1,6 @@
 # M10 — Livellamento sillabico (H) e compensazione della distanza (I)
 
-Generato da `Analysis/Python/run_m10_syllable_distance.py` il 2026-12-21 09:19 (completo, 75 s per corpus). Materiale **sintetico ed etichettato** (nessuna registrazione reale): i numeri valgono per questo modello di voce e di stanza, non come garanzia su ogni sorgente. Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.
+Generato da `Analysis/Python/run_m10_syllable_distance.py` il 2026-12-22 12:23 (completo, 75 s per corpus). Materiale **sintetico ed etichettato** (nessuna registrazione reale): i numeri valgono per questo modello di voce e di stanza, non come garanzia su ogni sorgente. Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.
 
 ## A. Sillabe forti e deboli allo stesso livello
 
@@ -46,12 +46,12 @@ Il parlante alterna 8 cm (riferimento) e 40 / 80 / 25 cm da un cardioide in una 
 
 | Processore | 40 cm: in → out (dB) | 80 cm: in → out | 25 cm: in → out | LF 40 cm in → out | Pause 40/80 cm (dB) ↓ |
 |---|---|---|---|---|---|
-| AVDA distanza, guard 75 % | 15.62 → 3.07 | 19.29 → 6.50 | 13.07 → 1.31 | 2.50 → 2.17 | 12.21 / 11.77 |
-| AVDA distanza, guard 0 % | 15.62 → 3.07 | 19.29 → 6.50 | 13.07 → 1.31 | 2.50 → 2.17 | 12.21 / 11.77 |
-| AVDA distanza, guard 100 % | 15.62 → 3.07 | 19.29 → 6.50 | 13.07 → 1.31 | 2.50 → 2.17 | 12.21 / 11.77 |
-| AVDA distanza, guard 75 %, prossimità 50 % | 15.62 → -0.17 | 19.29 → 3.07 | 13.07 → -1.85 | 2.50 → -0.93 | 14.91 / 14.96 |
+| AVDA distanza, guard 75 % | 15.62 → 2.64 | 19.29 → 5.71 | 13.07 → 0.83 | 2.50 → 2.25 | 12.56 / 11.76 |
+| AVDA distanza, guard 0 % | 15.62 → 2.64 | 19.29 → 5.71 | 13.07 → 0.83 | 2.50 → 2.25 | 12.56 / 11.76 |
+| AVDA distanza, guard 100 % | 15.62 → 2.64 | 19.29 → 5.71 | 13.07 → 0.83 | 2.50 → 2.25 | 12.56 / 11.76 |
+| AVDA distanza, guard 75 %, prossimità 50 % | 15.62 → -0.82 | 19.29 → 1.98 | 13.07 → -2.60 | 2.50 → -1.09 | 15.39 / 14.69 |
 | B RMS lento (50/1000 ms, 4:1) - stessa correzione | 15.62 → 4.67 | 19.29 → 5.37 | 13.07 → 4.14 | 2.50 → 2.69 | 9.75 / 12.76 |
-| AVDA distanza, guard 75 % (microfono omni) | 10.65 → 1.45 | 14.66 → 4.00 | 8.57 → 2.12 | -2.58 → -2.86 | 9.15 / 10.26 |
+| AVDA distanza, guard 75 % (microfono omni) | 10.65 → 1.27 | 14.66 → 3.53 | 8.57 → 1.52 | -2.58 → -2.68 | 9.39 / 10.56 |
 
 ### Cambi di sforzo vocale, solo inclinazione (non devono essere annullati)
 
@@ -59,10 +59,10 @@ Stesso parlante, sempre a 8 cm, che parla più piano di 8 / 12 / 5 dB con l'incl
 
 | Processore | −8 dB: in → out (perdita) | −12 dB: in → out (perdita) | −5 dB: in → out (perdita) |
 |---|---|---|---|
-| AVDA distanza, guard 75 % | 7.95 → 5.93 (25 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.18 (0 %) |
-| AVDA distanza, guard 0 % | 7.95 → 0.88 (89 %) | 13.93 → 2.38 (83 %) | 5.18 → 0.82 (84 %) |
-| AVDA distanza, guard 100 % | 7.95 → 6.92 (13 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.18 (0 %) |
-| AVDA distanza, guard 75 %, prossimità 50 % | 7.95 → 5.24 (34 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.17 (0 %) |
+| AVDA distanza, guard 75 % | 7.95 → 5.86 (26 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.17 (0 %) |
+| AVDA distanza, guard 0 % | 7.95 → 0.64 (92 %) | 13.93 → 1.75 (87 %) | 5.18 → 0.32 (94 %) |
+| AVDA distanza, guard 100 % | 7.95 → 6.74 (15 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.18 (0 %) |
+| AVDA distanza, guard 75 %, prossimità 50 % | 7.95 → 5.12 (36 %) | 13.93 → 13.93 (0 %) | 5.18 → 5.17 (0 %) |
 | B RMS lento (50/1000 ms, 4:1) - stessa correzione | 7.95 → 2.45 (69 %) | 13.93 → 4.15 (70 %) | 5.18 → 1.69 (67 %) |
 
 ### Cambi di sforzo vocale, inclinazione e pitch (parlato)
@@ -71,10 +71,10 @@ Stesso contenuto, con anche il pitch che scende di 0,25 semitoni per dB (metà d
 
 | Processore | −8 dB: in → out (perdita) | −12 dB: in → out (perdita) | −5 dB: in → out (perdita) |
 |---|---|---|---|
-| AVDA distanza, guard 75 % | 7.65 → 7.60 (1 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
-| AVDA distanza, guard 0 % | 7.65 → 1.81 (76 %) | 13.57 → 3.55 (74 %) | 5.10 → 1.13 (78 %) |
-| AVDA distanza, guard 100 % | 7.65 → 7.63 (0 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
-| AVDA distanza, guard 75 %, prossimità 50 % | 7.65 → 7.59 (1 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
+| AVDA distanza, guard 75 % | 7.65 → 7.58 (1 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
+| AVDA distanza, guard 0 % | 7.65 → 1.63 (79 %) | 13.57 → 2.96 (78 %) | 5.10 → 0.44 (91 %) |
+| AVDA distanza, guard 100 % | 7.65 → 7.62 (0 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
+| AVDA distanza, guard 75 %, prossimità 50 % | 7.65 → 7.55 (1 %) | 13.57 → 13.57 (0 %) | 5.10 → 5.09 (0 %) |
 | B RMS lento (50/1000 ms, 4:1) - stessa correzione | 7.65 → 2.22 (71 %) | 13.57 → 3.99 (71 %) | 5.10 → 1.57 (69 %) |
 
 ## C. Catena completa (modo Broadcast)
@@ -83,7 +83,7 @@ Sillabe: voce maschile parlata; distanza: percorso cardioide di B; sforzo: corpu
 
 | Configurazione | Dispersione sillabe out (dB) | Var. interna (dB) | ΔCVR (dB) | Pause alzate (dB) | Vicino−lontano in → out (media, dB) | Sforzo in → out (media, dB) |
 |---|---|---|---|---|---|---|
-| Broadcast con H/I (default di modo) | 5.09 → 2.41 | 0.27 | 3.35 | 2.04 | 15.99 → 1.54 | 8.77 → 0.19 |
+| Broadcast con H/I (default di modo) | 5.09 → 2.41 | 0.27 | 3.34 | 2.08 | 15.99 → 1.51 | 8.77 → 0.19 |
 | Broadcast con H/I spenti | 5.09 → 3.23 | 0.17 | 3.23 | 2.34 | 15.99 → 4.36 | 8.77 → 0.15 |
 
 ## D. Ablazione dei controlli del motore sillabico (voce maschile, lookahead 20 ms)

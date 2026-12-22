@@ -102,12 +102,15 @@ def static_gain(p: Processor, extra: dict) -> float:
 
 
 def thd_n(p: Processor, extra: dict, level_db: float = -18.0) -> float:
-    """THD+N (dB) of a 1 kHz tone at level_db through the processor: everything that is not the tone."""
-    t = np.arange(int(2.0 * FS)) / FS
+    """THD+N (dB) of a 1 kHz tone at level_db through the processor: everything that is not the tone.
+    6 s of tone, measured over the last 2 s: a leveler or an optical cell still settling 1-2 s after the
+    start would otherwise count its gain movement as distortion (a first version measured 1.2-1.9 s and
+    read the same build at -141 or -105 dB depending on when the settings reached the plug-in)."""
+    t = np.arange(int(6.0 * FS)) / FS
     x = 10 ** (level_db / 20) * np.sqrt(2) * np.sin(2 * np.pi * 1000 * t)
     y, _ = p.render(x, extra)
-    seg = y[int(1.2 * FS):int(1.9 * FS)]
-    tt = t[int(1.2 * FS):int(1.9 * FS)]
+    seg = y[int(3.9 * FS):int(5.9 * FS)]
+    tt = t[int(3.9 * FS):int(5.9 * FS)]
     basis = np.column_stack([np.sin(2 * np.pi * 1000 * tt), np.cos(2 * np.pi * 1000 * tt), np.ones_like(tt)])
     coef, *_ = np.linalg.lstsq(basis, seg, rcond=None)
     fundamental = basis[:, :2] @ coef[:2]

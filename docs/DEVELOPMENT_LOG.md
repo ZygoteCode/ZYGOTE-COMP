@@ -457,3 +457,16 @@ frase, guadagno più basso finché la voce non è decisa): con M01+F01 migliora 
 sporcano i riferimenti prima dello spostamento) e con due voci maschili o due femminili simili compaiono guadagni falsi
 anche prima del cambio (fino a 1,3 dB). L'altezza da sola non riconosce i parlanti in modo affidabile: tolto. Il
 lavoro resta da riprendere con un riconoscimento del timbro (non solo dell'altezza).
+
+**Regressione finale 0.4.0 (motore definitivo).** M3: 3024 valori su 3024 identici alla 0.3.1. M10 (sintetico):
+residui della distanza più bassi grazie alla risposta 0,5 s dei modi parlati (cardioide 40 / 80 / 25 cm: 3,1 / 6,5 /
+1,3 → 2,6 / 5,7 / 0,8 dB; omni 1,5 / 4,0 / 2,1 → 1,3 / 3,5 / 1,5 dB), sforzo sfatto 25 → 26 % in un solo caso (−8 dB),
+gli altri uguali. M11: respiri invariati (entro 0,05 dB), consegna come misurato sopra. M12 (740 render): canto
+identico; parlato 74 → 84 % e 35 → 40 % dei cali, 67 → 72 % e 75 → 82 % degli spostamenti; sforzo simulato 0,3 dB/dB
+4 → 5 %. CPU: uguale alla 0.3.1 entro il rumore di misure alternate (`PERF_v0.4.0.md`).
+
+**Correzione di una misura del confronto.** La THD+N di M13 misurava 1,2–1,9 s di un tono di 2 s: un leveler o una
+cella ottica ancora in assestamento contava come distorsione, e la stessa build di ZYGOTE leggeva −141 o −105 dB a
+seconda di quando le impostazioni arrivavano al plug-in. Ora 6 s di tono, misurati negli ultimi 2 s: ZYGOTE −141 dB,
+due prodotti −148 dB (più puliti), gli altri −50…−89 dB. README e changelog dicevano "la distorsione più bassa":
+corretto prima della release.

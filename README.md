@@ -64,7 +64,7 @@ machine-learning dependency.
   of a voice that moved away, while changes of vocal effort — recognised by the darker timbre of a
   softer voice, vowel by vowel — are largely left alone. Since 0.3.1 it also follows the melody, so the
   low, naturally softer notes of a song are not mistaken for a distant voice. On real voices it recovers
-  70–86 % of a level drop in trained singing and 74 % in speech, and undoes 0–8 % of a real change of
+  70–86 % of a level drop in trained singing and 84 % in speech (0.4.0), and undoes 0–8 % of a real change of
   effort. *LEARN CLOSE* fixes the reference.
 - **Room reduction** (new in 0.3): lowers the late reverberation of a distant voice with a
   statistical model and a blind reverberation-time estimate, inside the lookahead (no extra latency).
@@ -192,14 +192,14 @@ the full report stays on the measuring machine. No listening tests: these are me
 |---|---|---|
 | Compression at equal evenness of level: phrase range (dB, lower is better) | **2.8** | 3.2–3.8 (7 compressors) |
 | Breaths / pauses raised by the release (dB, lower is better) | **3.8 / 4.1** | 4.7–6.7 / 4.9–7.9 |
-| THD+N at −18 dBFS | **−141 dB** | −38 to −103 dB |
+| THD+N at −18 dBFS (settled tone) | −141 dB | −148 dB (two products, **cleaner**), −50 to −89 dB (five) |
 | Syllable spread after compression (dB, lower is better) | 1.62 | **1.49**–1.58 |
 | CPU in the same run | **the highest** | several times lower |
-| Real changes of vocal effort undone by distance/level riding (lower is better) | **7–39 %** | 60–83 % (compressors and two riders) |
-| Level drops recovered (real voices) | 64–80 % | 52–78 % |
+| Real changes of vocal effort undone by distance/level riding (lower is better) | **7–41 %** | 60–83 % (compressors and two riders) |
+| Level drops recovered (real voices) | **69–87 %** | 52–78 % |
 | Breath reduction at equal depth: side effects on vowels, consonants, sibilants | within 0.1 dB, **zero latency** | best dedicated tool equal, 200 ms latency; an AI tool did not detect the synthetic breaths |
 | Room: reverberant tail removed / closeness to the direct sound | 3–10 dB, slightly farther | AI tools: 13–30 dB and closer (**better**) |
-| Loudness target, error at −14 / −16 LUFS with −1 dBTP | within 0.2 LU, zero latency | reference limiter set by hand: exact, 3115 samples of latency |
+| Loudness target, error at −14 / −16 LUFS with −1 dBTP | within 0.16 LU, zero latency | reference limiter set by hand: exact, 3115 samples of latency |
 
 Not measurable: the plug-ins of one vendor hang while loading without a user interface.
 
@@ -232,15 +232,17 @@ literature). *Effort leak* = fraction of a deliberate effort drop that is undone
 
 | Processor | Close − far level, 40 cm (in 15.6 dB) | 25 cm (in 13.1 dB) | 80 cm (in 19.3 dB) | Effort leak −5 / −8 / −12 dB, tilt only ↓ | … with the pitch change ↓ |
 |---|---|---|---|---|---|
-| **AVDA distance, Effort Guard 75 %** | **3.1 dB** | **1.3 dB** | 6.5 dB | **0 / 25 / 0 %** | **0 / 1 / 0 %** |
-| AVDA distance, Effort Guard 100 % | 3.1 dB | 1.3 dB | 6.5 dB | 0 / 13 / 0 % | 0 / 0 / 0 % |
-| AVDA distance, Effort Guard 0 % | 3.1 dB | 1.3 dB | 6.5 dB | 84 / 89 / 83 % | 78 / 76 / 74 % |
+| **AVDA distance, Effort Guard 75 %** | **2.6 dB** | **0.8 dB** | 5.7 dB | **0 / 26 / 0 %** | **0 / 1 / 0 %** |
+| AVDA distance, Effort Guard 100 % | 2.6 dB | 0.8 dB | 5.7 dB | 0 / 15 / 0 % | 0 / 0 / 0 % |
+| AVDA distance, Effort Guard 0 % | 2.6 dB | 0.8 dB | 5.7 dB | 94 / 92 / 87 % | 91 / 79 / 78 % |
 | Slow RMS compressor (50/1000 ms, 4:1), same average correction | 4.7 dB | 4.1 dB | 5.4 dB | 67 / 69 / 70 % | 69 / 71 / 71 % |
+| *v0.3.1, Effort Guard 75 %* | *3.1 dB* | *1.3 dB* | *6.5 dB* | *0 / 25 / 0 %* | *0 / 1 / 0 %* |
 | *v0.3.0, Effort Guard 75 %* | *3.3 dB* | *1.9 dB* | *7.2 dB* | *3 / 10 / 3 %* | *5 / 4 / 3 %* |
 | *v0.2.1, Effort Guard 75 %* | *3.3 dB* | *1.7 dB* | *7.2 dB* | *15 / 7 / 15 %* | *23 / 4 / 7 %* |
 
 With an omnidirectional microphone (no proximity effect) the residuals at 40 / 80 / 25 cm are
-1.5 / 4.0 / 2.1 dB (v0.3.0: 1.4 / 4.6 / 1.8 dB). The 25 % at −8 dB is one passage of the synthetic voice:
+1.3 / 3.5 / 1.5 dB (v0.3.1: 1.5 / 4.0 / 2.1 dB). The lower residuals of 0.4.0 come from the 0.5 s
+response of the speech modes. The 26 % at −8 dB is one passage of the synthetic voice:
 above 3 kHz that voice is 10–19 dB darker than the typical real voice of our three corpora, and when it
 gets softer the band sinks into the room noise, where the engine cannot read the timbre.
 
@@ -261,44 +263,47 @@ as a fraction of the level drop (median over the speakers; Distance 100 %, Effor
 songs: VocalSet (20 singers) and vocadito (amateur songs); speech: PTDB-TUG (20 speakers). Half of the
 speakers chose the engine's constants, the other half checked them: both halves are in the report.
 
-| Recovered (higher is better) | 0.3.0 | **0.3.1** |
-|---|---|---|
-| Long sung notes, level drop only (median 10 dB) | 34 % | **70 %** |
-| Slow scales / arpeggios, −10 dB | 42 / 53 % | **77 / 75 %** |
-| Songs with lyrics, −10 / −6 dB | 71 / 53 % | **84 / 56 %** |
-| Amateur songs, −10 dB | 37 % | **56 %** |
-| Speech, −10 / −6 dB | 58 / 7 % | **74 / 35 %** |
-| Songs moved from 8 to 40 cm in a room (model), cardioid / omni | 58 / 57 % | **63 / 71 %** |
-| Speech moved from 8 to 40 cm in a room (model), cardioid / omni | 63 / 66 % | **67 / 75 %** |
+| Recovered (higher is better) | 0.3.0 | 0.3.1 | **0.4.0** |
+|---|---|---|---|
+| Long sung notes, level drop only (median 10 dB) | 34 % | 70 % | **70 %** |
+| Slow scales / arpeggios, −10 dB | 42 / 53 % | 77 / 75 % | **77 / 75 %** |
+| Songs with lyrics, −10 / −6 dB | 71 / 53 % | 84 / 56 % | **84 / 56 %** |
+| Amateur songs, −10 dB | 37 % | 56 % | **56 %** |
+| Speech, −10 / −6 dB | 58 / 7 % | 74 / 35 % | **84 / 40 %** |
+| Songs moved from 8 to 40 cm in a room (model), cardioid / omni | 58 / 57 % | 63 / 71 % | **63 / 71 %** |
+| Speech moved from 8 to 40 cm in a room (model), cardioid / omni | 63 / 66 % | 67 / 75 % | **72 / 82 %** |
 
-| Real change of effort undone (lower is better) | 0.3.0 | **0.3.1** |
-|---|---|---|
-| Long notes, forte → pianissimo | 3 % | **0 %** |
-| Slow scales / arpeggios, forte → piano | 38 / 4 % | **8 / 1 %** |
-| Speech, −10 dB with 0.5 / 0.3 dB of tilt per dB (simulated) | 4 / 5 % | **0 / 4 %** |
+| Real change of effort undone (lower is better) | 0.3.0 | 0.3.1 | **0.4.0** |
+|---|---|---|---|
+| Long notes, forte → pianissimo | 3 % | 0 % | **0 %** |
+| Slow scales / arpeggios, forte → piano | 38 / 4 % | 8 / 1 % | **8 / 1 %** |
+| Speech, −10 dB with 0.5 / 0.3 dB of tilt per dB (simulated) | 4 / 5 % | 0 / 4 % | **0 / 5 %** |
 
-False gain on the close voice also fell (songs 1.3 → 0.3 dB). In speech the recovery takes time: half of
-the drop after about 4 s, 89 % after 12 s. The recordings themselves are not part of this repository.
+Singing is unchanged in 0.4.0; speech recovers faster (Distance Response 0.5 s in the speech modes):
+half of a −10 dB drop after about 3.5 s instead of 4, 87 % after 8 s instead of 73 %. False gain on the
+close voice is unchanged (songs 0.3 dB). The recordings themselves are not part of this repository.
 Full tables: [Analysis/Reports/M12_REPORT.md](Analysis/Reports/M12_REPORT.md).
 
 ### Breath, room and delivery (M11, labelled synthetic material)
 
 | Measurement | Result |
 |---|---|
-| Breaths, Breath 12 dB (zero latency / 40 ms lookahead) | −6.7 / −7.9 dB male speech, −8.1 / −9.9 dB female speech, −9.0 / −10.2 dB singing |
+| Breaths, Breath 12 dB (zero latency / 40 ms lookahead) | −6.7 / −7.9 dB male speech, −8.1 / −9.9 dB female speech, −9.0 / −10.2 dB singing (unchanged in 0.4.0) |
+| Long word-medial fricatives (/f/, /h/, 150–350 ms), Breath 12 dB | 0.0 dB (0.3.1: −0.5 to −1.0 dB) |
 | Breaths, Breath 20 dB (zero latency / 40 ms lookahead) | −9.2 / −11.2 dB, −11.2 / −15.4 dB, −13.9 / −16.6 dB |
 | Vowels, phrase endings, sibilants, aspiration, stop bursts | within 0.1 dB at every setting |
 | Room tail after phrases, Room 100 % (talker at 8 / 40 / 80 cm from a cardioid, T60 0.45 s) | −9.5 / −5.6 / −3.2 dB (at 80 cm the tail sits near the room noise, which is left alone) |
 | Vowels with Room 100 % | −0.3 to −0.6 dB (the model's small attenuation of steady sound) |
 | Room in synthetic rooms, DRR 0 dB, T60 0.3 / 0.6 / 1.0 s (unit tests) | tails −7.5 / −10.1 / −9.9 dB, voice −0.3 / −1.3 / −2.4 dB, T60 estimate within 10 % |
-| Loudness target −23 / −16 / −14 LUFS (Broadcast, true peak −1 dBTP; independent BS.1770 measurement) | −22.97…−22.98 / −16.10…−16.37 / −14.49…−15.06 LUFS |
+| Loudness target −23 / −16 / −14 LUFS (Broadcast, true peak −1 dBTP; independent BS.1770 measurement) | −22.97…−22.98 / −15.85…−15.95 / −13.80…−14.05 LUFS (0.3.1: −16.10…−16.37 / −14.49…−15.06) |
 | True peak with TRUE PEAK on (independent 4x reference) | −1.00 dBTP in every case |
 
-The −14 LUFS target falls short on dynamic material because the true-peak limiter has to work hard
-there (up to 5–8 dB of limiting); the target is open-loop by design. Full tables:
+Since 0.4.0 the target closes the loop around the true-peak limiter: the loudness the limiter takes
+away is measured and given back, so −14 and −16 LUFS are met within 0.20 LU even when the limiter has
+to work hard (up to 7.7–9.5 dB of limiting on the loudest material). Full tables:
 [Analysis/Reports/M11_REPORT.md](Analysis/Reports/M11_REPORT.md).
 
-### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB; with v0.2.1, v0.3.0 and v0.3.1: identical)
+### Vocal events (M3, re-measured with v0.2.0: unchanged within 0.01 dB; with v0.2.1, v0.3.0, v0.3.1 and v0.4.0: identical, 3024 of 3024 values)
 
 Equal-work comparison on the labelled synthetic vocal corpus: every processor's threshold is
 calibrated so that vowels receive **6.0 dB** of average gain reduction; then side effects are
@@ -450,7 +455,7 @@ bit-for-bit reproducibility).
 | Channels | mono → mono, stereo → stereo (linked gain); optional mono or stereo side-chain input (EXT KEY) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
 | Parameters | 47 (state version 4; older sessions are migrated) |
-| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); room reduction and true peak cost only while on |
+| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); 0.4.0 the same within the noise of interleaved runs ([PERF_v0.4.0](Analysis/Reports/PERF_v0.4.0.md)); room reduction and true peak cost only while on |
 | Loudness | ITU-R BS.1770-4 / EBU R128 meter (EBU Tech 3341 / 3342 cases pass), targets −23 / −19 / −16 / −14 LUFS, true-peak ceiling −9…0 dBTP |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 

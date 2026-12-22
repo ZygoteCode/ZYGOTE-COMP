@@ -1,6 +1,6 @@
 # M11 — Respiri, riduzione della stanza e loudness di consegna (v0.3)
 
-Generato da `Analysis/Python/run_m11_v03.py` il 2026-12-21 09:40. Materiale **sintetico ed etichettato** e misure BS.1770 indipendenti (`zc/loudness.py`): i numeri valgono per questi modelli di voce e di stanza. Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.1. Le verifiche su voci vere (VocalSet) sono in DSP_MATHEMATICS §12.8 e nel DEVELOPMENT_LOG.
+Generato da `Analysis/Python/run_m11_v03.py` il 2026-12-22 12:21. Materiale **sintetico ed etichettato** e misure BS.1770 indipendenti (`zc/loudness.py`): i numeri valgono per questi modelli di voce e di stanza. Protocollo: docs/MEASUREMENT_PROTOCOL.md sezione 8.1. Le verifiche su voci vere (VocalSet) sono in DSP_MATHEMATICS §12.8 e nel DEVELOPMENT_LOG.
 
 ## A. Breath
 
@@ -18,7 +18,7 @@ Variazione di livello di ogni categoria **rispetto alle vocali**, uscita contro 
 | 12 dB / 20 ms | **-7.3** | -0.0 | -0.0 | -0.1 | -0.0 | -1.3 | -0.00 |
 | 12 dB / 40 ms | **-7.9** | -0.0 | -0.0 | -0.1 | -0.0 | -1.5 | -0.00 |
 | 20 dB / 0 ms | **-9.2** | -0.0 | -0.0 | -0.1 | -0.0 | -1.4 | -0.00 |
-| 20 dB / 20 ms | **-10.2** | -0.1 | -0.0 | -0.1 | -0.1 | -1.6 | -0.01 |
+| 20 dB / 20 ms | **-10.2** | -0.1 | -0.0 | -0.1 | -0.0 | -1.6 | -0.01 |
 | 20 dB / 40 ms | **-11.2** | -0.1 | -0.0 | -0.1 | -0.1 | -1.9 | -0.01 |
 
 ### voce femminile, parlato
@@ -41,15 +41,15 @@ Variazione di livello di ogni categoria **rispetto alle vocali**, uscita contro 
 | Breath / lookahead | respiri | aspirazione | sibilanti | occlusive | fine frase | pause | vocali (assoluto) |
 |---|---|---|---|---|---|---|---|
 | 0 dB / 0 ms | **0.0** | 0.0 | -0.0 | 0.0 | 0.0 | 0.0 | 0.00 |
-| 6 dB / 0 ms | **-4.7** | 0.0 | 0.0 | 0.0 | -0.0 | -0.7 | -0.00 |
-| 6 dB / 20 ms | **-5.0** | 0.0 | 0.0 | 0.0 | -0.0 | -0.8 | -0.00 |
+| 6 dB / 0 ms | **-4.7** | 0.0 | 0.0 | 0.0 | 0.0 | -0.7 | -0.00 |
+| 6 dB / 20 ms | **-5.0** | 0.0 | 0.0 | 0.0 | 0.0 | -0.8 | -0.00 |
 | 6 dB / 40 ms | **-5.2** | 0.0 | 0.0 | 0.0 | 0.0 | -1.0 | -0.01 |
-| 12 dB / 0 ms | **-9.0** | 0.0 | 0.0 | 0.0 | -0.0 | -1.1 | -0.00 |
-| 12 dB / 20 ms | **-9.7** | 0.0 | 0.0 | 0.0 | -0.0 | -1.2 | -0.01 |
-| 12 dB / 40 ms | **-10.2** | 0.0 | 0.0 | 0.0 | -0.0 | -1.4 | -0.01 |
-| 20 dB / 0 ms | **-13.9** | 0.0 | 0.0 | -0.0 | -0.0 | -1.3 | -0.01 |
-| 20 dB / 20 ms | **-15.5** | 0.0 | 0.0 | -0.0 | -0.0 | -1.5 | -0.01 |
-| 20 dB / 40 ms | **-16.6** | 0.0 | 0.0 | 0.0 | -0.0 | -1.7 | -0.01 |
+| 12 dB / 0 ms | **-9.0** | 0.0 | 0.0 | 0.0 | 0.0 | -1.1 | -0.00 |
+| 12 dB / 20 ms | **-9.7** | 0.0 | 0.0 | 0.0 | 0.0 | -1.2 | -0.01 |
+| 12 dB / 40 ms | **-10.2** | 0.0 | 0.0 | 0.0 | 0.0 | -1.4 | -0.01 |
+| 20 dB / 0 ms | **-13.9** | 0.0 | 0.0 | -0.0 | 0.0 | -1.3 | -0.01 |
+| 20 dB / 20 ms | **-15.5** | 0.0 | 0.0 | -0.0 | 0.0 | -1.5 | -0.01 |
+| 20 dB / 40 ms | **-16.6** | 0.0 | 0.0 | 0.0 | 0.0 | -1.7 | -0.01 |
 
 ## B. Room Reduction
 
@@ -68,12 +68,12 @@ Modo Broadcast, TRUE PEAK attivo con ceiling −1 dBTP; loudness integrata dell'
 | Materiale | Target | Integrata misurata | True peak | Riduzione TP massima |
 |---|---|---|---|---|
 | voce maschile, parlato | -23 LUFS | **-22.97 LUFS** | -4.76 dBTP | 0.0 dB |
-| voce maschile, parlato | -16 LUFS | **-16.37 LUFS** | -1.00 dBTP | 3.2 dB |
-| voce maschile, parlato | -14 LUFS | **-15.06 LUFS** | -1.00 dBTP | 5.2 dB |
-| voce femminile, parlato | -23 LUFS | **-22.98 LUFS** | -5.49 dBTP | 0.0 dB |
-| voce femminile, parlato | -16 LUFS | **-16.10 LUFS** | -1.00 dBTP | 2.9 dB |
-| voce femminile, parlato | -14 LUFS | **-14.49 LUFS** | -1.00 dBTP | 4.9 dB |
+| voce maschile, parlato | -16 LUFS | **-15.87 LUFS** | -1.00 dBTP | 3.6 dB |
+| voce maschile, parlato | -14 LUFS | **-14.05 LUFS** | -1.00 dBTP | 7.7 dB |
+| voce femminile, parlato | -23 LUFS | **-22.98 LUFS** | -5.48 dBTP | 0.0 dB |
+| voce femminile, parlato | -16 LUFS | **-15.95 LUFS** | -1.00 dBTP | 3.3 dB |
+| voce femminile, parlato | -14 LUFS | **-13.94 LUFS** | -1.00 dBTP | 5.9 dB |
 | voce maschile, canto | -23 LUFS | **-22.98 LUFS** | -5.10 dBTP | 0.0 dB |
-| voce maschile, canto | -16 LUFS | **-16.17 LUFS** | -1.00 dBTP | 5.9 dB |
-| voce maschile, canto | -14 LUFS | **-14.70 LUFS** | -1.00 dBTP | 7.9 dB |
+| voce maschile, canto | -16 LUFS | **-15.85 LUFS** | -1.00 dBTP | 7.5 dB |
+| voce maschile, canto | -14 LUFS | **-13.80 LUFS** | -1.00 dBTP | 9.5 dB |
 
