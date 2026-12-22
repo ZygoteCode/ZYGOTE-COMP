@@ -34,7 +34,7 @@ from zc import acoustics, loudness, syllable_metrics as sm, vocal_metrics, voice
 from zc.bench import FS, Processor, calibrate  # noqa: E402
 from zc.render import ROOT, render  # noqa: E402
 
-OUT = ROOT / "Analysis" / "Reports" / "generated" / "m13"
+OUT = Path(os.environ.get("M13_OUT", ROOT / "Analysis" / "Reports" / "generated" / "m13"))
 REPORT = ROOT / "Analysis" / "Reports" / "private" / "M13_REPORT.md"
 QUICK = "--quick" in sys.argv
 V = "C:/Program Files/Common Files/VST3/"

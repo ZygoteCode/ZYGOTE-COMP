@@ -380,3 +380,20 @@ Lo stesso codice compilato con `/arch:AVX2` (build separata, misure alternate su
 Il codice è scalare per natura (filtri ricorsivi, inviluppi, decisioni per campione): l'auto-vettorizzazione non trova
 lavoro, e una seconda build AVX2 con scelta a runtime rischierebbe violazioni ODR (funzioni inline compilate con due
 set di istruzioni) per un guadagno minimo. Non adottato.
+
+**Secondo indizio di sforzo (punto 9): misurato, non adottato.** Prima di costruirlo ho misurato il caso che doveva
+risolvere. M12 ha ora due varianti: `M12_BAND=telephone` (chiamata a banda stretta: ricampionata a 8 kHz, passa-banda
+300–3400 Hz del 4° ordine, niente sopra 4 kHz) e `M12_NOISE_DB` (stanza più rumorosa). Su 96 coppie VocalSet
+forte/pianissimo l'inclinazione 1–3 kHz cambia di 0,22 dB per dB (mediana; 10° percentile −0,11, 90° 1,06; quasi
+zero per molte voci femminili), contro 0,85 della banda 3–8 kHz. Implementato come indizio pesato da quanto la banda
+alta è inaffidabile (1 − S(SNR; 6, 12)), poi misurato su M12 rapido:
+
+| Variante | sforzo lasciato, v0.3.1 | con il secondo indizio |
+|---|---|---|
+| banda piena | 0–22 % sfatto | identico |
+| chiamata a 8 kHz | 0–34 % sfatto | identico (la banda 3–4 kHz porta ancora l'indizio) |
+| rumore a −48 dBFS | 0–7 % sfatto | ±1 punto (comanda il margine sul rumore) |
+
+Nessun effetto misurabile: tolto (codice morto e CPU in più). La voce che canta piano **senza** scurirsi resta un
+limite fisico: senza un cambio di timbro, in una stanza asciutta, l'allontanamento e lo sforzo minore danno lo stesso
+segnale.

@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import resample_poly
+from scipy.signal import butter, resample_poly, sosfilt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from zc import acoustics  # noqa: E402
@@ -40,6 +40,10 @@ EVERY = 48  # telemetry: one row per millisecond
 OUT = ROOT / "Analysis" / "Reports" / "generated" / "m12"
 REPORT = ROOT / "Analysis" / "Reports" / "M12_REPORT.md"
 SETTINGS = {"distance": 1.0, "distanceGuard": 0.75, "lift": 0.0}
+# M12_BAND=telephone: every case through a narrowband call (resampled to 8 kHz, 300-3400 Hz band-pass of
+# the 4th order, back to 48 kHz): no energy above 4 kHz, no high band for the tilt cue.
+BAND = os.environ.get("M12_BAND", "")
+TELEPHONE = butter(4, [300.0, 3400.0], btype="bandpass", fs=8000, output="sos")
 GROUPS = [  # key, kind, description
     ("LT", "level", "canto, note lunghe (stesse vocali)"), ("LS", "level", "canto, note lunghe, vocali in altro ordine, −10 dB"),
     ("SC", "level", "canto, scale lente, −10 dB"), ("AR", "level", "canto, arpeggi, −10 dB"),
@@ -122,7 +126,10 @@ def case(name: str, group: str, kind: str, split: str, mode: str, ref: np.ndarra
     """Reference at -20 dBFS (active level, peak <= -1 dBFS), then the tail; stationary room noise."""
     x = np.concatenate([ref, tail])
     g = min(-20.0 - active_db(ref), -1.0 - 20 * np.log10(np.max(np.abs(x)) + 1e-12))
+    noise_db = float(os.environ.get("M12_NOISE_DB", noise_db))  # M12_NOISE_DB: a noisier room for every case
     x = x * 10 ** (g / 20) + np.random.default_rng(seed_of(name)).normal(0, 10 ** (noise_db / 20), x.size)
+    if BAND == "telephone":  # the whole signal through a narrowband call: 8 kHz sampling, 300-3400 Hz
+        x = resample_poly(sosfilt(TELEPHONE, resample_poly(x, 1, 6)), 6, 1)[: x.size]
     return {"name": name, "group": group, "kind": kind, "split": split, "mode": mode, "x": x, "change": ref.size, "drop": drop}
 
 
@@ -245,9 +252,9 @@ def fmt(v: float) -> str:
 
 def main():
     started = dt.datetime.now()
-    engines = [("0.3.1", str(renderer_path()))]
+    engines = [("0.4.0", str(renderer_path()))]
     if "--baseline" in sys.argv:
-        engines.insert(0, ("0.3.0", sys.argv[sys.argv.index("--baseline") + 1]))
+        engines.insert(0, ("0.3.1", sys.argv[sys.argv.index("--baseline") + 1]))
     root, step = data_root(), 4 if "--quick" in sys.argv else 1
     singers = sorted(p.name for p in (root / "VocalSet" / "extracted" / "FULL").iterdir() if p.is_dir())
     songs = sorted(str(p) for p in (root / "vocadito" / "extracted" / "Audio").glob("vocadito_*.wav"))
