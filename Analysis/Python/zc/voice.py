@@ -98,7 +98,7 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
                sibilance_offset_db: float = -10.0, pop_probability: float = 0.35,
                pop_level_db: tuple = (0.0, 8.0), pop_freq_hz: tuple = (25.0, 60.0),
                pop_model: str = "pulse", noise_floor_db: float = -66.0, stress_db: float = 0.0,
-               syllable_jitter_db: float = 0.0) -> Corpus:
+               syllable_jitter_db: float = 0.0, pop_hp_hz: float = 30.0, pop_hp_order: int = 2) -> Corpus:
     """style: 'speech' or 'singing'. sibilance_offset_db: /s/ RMS relative to vowel RMS.
     pop_level_db: range of the pop peak relative to the vowel RMS.
     pop_model: 'pulse' = air-pressure pulse t/tau * exp(1 - t/tau) (tau 4-12 ms) through the
@@ -106,7 +106,9 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
     low-frequency thump; 'sine' = damped sinusoid in pop_freq_hz (synthetic worst case).
     stress_db: alternating strong/weak syllables (+stress_db / -stress_db on successive units);
     syllable_jitter_db: standard deviation of an extra random level per syllable. Both default
-    to 0, which leaves the corpus (and its random sequence) exactly as in v0.1. The per-unit
+    to 0, which leaves the corpus (and its random sequence) exactly as in v0.1.
+    pop_hp_hz / pop_hp_order: the microphone/preamp high-pass of the 'pulse' pops (default 30 Hz,
+    2nd order, as in v0.1); a low-cut switch (80-120 Hz) moves a pop's energy above 60 Hz. The per-unit
     level offset is stored as the vowel segment's value."""
     rng = np.random.default_rng(seed)
     total = int(seconds * fs)
@@ -159,7 +161,7 @@ def synthesize(profile: VoiceProfile, style: str, seconds: float, seed: int, fs:
                     else:
                         tau = rng.uniform(0.004, 0.012)
                         pulse = (t / tau) * np.exp(1.0 - t / tau)
-                        hp = signal.butter(2, 30.0, btype="high", fs=fs, output="sos")
+                        hp = signal.butter(pop_hp_order, pop_hp_hz, btype="high", fs=fs, output="sos")
                         popx = signal.sosfilt(hp, pulse)
                         popx /= np.max(np.abs(popx)) + 1e-12
                     level = rng.uniform(*pop_level_db)  # pop peak relative to vowel RMS (dB)

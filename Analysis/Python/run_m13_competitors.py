@@ -417,13 +417,14 @@ def delivery_job(name: str) -> dict:
                 if name == "ZYGOTE COMP (Delivery)":
                     p = Processor(name, ZYGOTE, fixed={"Mode": "Broadcast", "Syllable": "0", "Distance": "0", "Proximity Restore": "0", "Loudness Target": idx,
                                                        "True Peak": "On", "True Peak Ceiling": "-1"})
-                    y, meta = p.render(x)
+                    y, meta = p.render(x, stereo=True)
                     drive = None
                 else:
                     p = Processor(name, V + "FabFilter/FabFilter Pro-L 2.vst3", fixed={"True Peak Limiting": "On", "Output Level": "-1"}, drive=("Gain", 0.0, 30.0))
-                    metric = lambda y: loudness.integrated_lufs(y[int(20 * FS):], FS)  # noqa: E731
-                    drive, y, meta, got, _ = calibrate(p, x, metric, target, decreasing=False, iterations=10)
-                tail = y[int(20 * FS):]
+                    metric = lambda y: loudness.integrated_lufs(y[:, int(20 * FS):], FS)  # noqa: E731
+                    drive, y, meta, got, _ = calibrate(p, x, metric, target, decreasing=False, iterations=10, stereo=True)
+                # The programme is the stereo pair (the voice on both channels): BS.1770 sums the channels.
+                tail = y[:, int(20 * FS):]
                 rows[f"{title} | {target:g}"] = {"integrated": loudness.integrated_lufs(tail, FS), "true_peak": loudness.true_peak_dbtp(tail),
                                                  "plr": loudness.true_peak_dbtp(tail) - loudness.integrated_lufs(tail, FS),
                                                  "latency": meta["latency_samples"], "load": meta["realtime_load"], "drive": drive}

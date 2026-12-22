@@ -362,3 +362,21 @@ la finestra ricordava la limitazione pesante dei primi secondi (guadagno ancora 
 
 Prezzo: il limiter lavora di più (riduzione massima 5,2 → 7,7 dB sul parlato maschile, 7,9 → 9,5 dB sul canto),
 che è quanto serve per arrivare al target con −1 dBTP. Senza true peak o senza target: identico alla v0.3.1.
+
+**Pop con energia sopra 60 Hz (punto 13): misurato, non adottato.** Provata una seconda banda (sotto 150 Hz) con
+criteri più severi. Su pop realistici con low-cut (impulso di pressione dopo un passa-alto a 100 Hz del 2° ordine o a
+80 Hz del 4°) il rivelatore attuale trova già l'87–95 % degli eventi. Sul caso limite sintetico (seni smorzati
+60–150 Hz, +10…+18 dB) la seconda banda non alzava il richiamo (0,236 → 0,236) e su VocalSet male3 aggiungeva
+0,62 falsi allarmi al minuto. Analisi delle caratteristiche (`pop_feat.py`, 5 parlanti PTDB-TUG e 7 cantanti VocalSet):
+i pop sinusoidali hanno dominanza sulla banda del corpo 9,6 dB (mediana), eccesso sul riferimento di frase 14,3 dB,
+purezza (sotto 150 Hz contro 160–420 Hz) 10,7 dB; gli attacchi delle voci gravi vere superano questi valori al 90°
+percentile (VocalSet: dominanza 11,6–24,2 dB, purezza 16,6–35,4 dB). Senza pop veri etichettati non si separano: la
+v0.3.1 resta com'è. Il generatore sintetico ha ora `pop_hp_hz` / `pop_hp_order` (default identico a prima).
+
+**CPU e AVX2 (punto 16): misurato.** Profilo a conteggio di cicli (strumentazione temporanea, caso peggiore con ogni
+stadio acceso, 48 kHz stereo): consegna (target, limiter true-peak, misuratori) 26,5 %; percorso audio e stanza
+24,5 %; bande e tracker 18,0 %; rivelatori e motori 13,9 %; sidechain, leveler e lift 13,3 %; tick di controllo 1,8 %.
+Lo stesso codice compilato con `/arch:AVX2` (build separata, misure alternate sulla stessa macchina): 1–3 % in meno.
+Il codice è scalare per natura (filtri ricorsivi, inviluppi, decisioni per campione): l'auto-vettorizzazione non trova
+lavoro, e una seconda build AVX2 con scelta a runtime rischierebbe violazioni ODR (funzioni inline compilate con due
+set di istruzioni) per un guadagno minimo. Non adottato.

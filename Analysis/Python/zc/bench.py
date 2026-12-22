@@ -34,8 +34,10 @@ class Processor:
     realtime: bool = False              # render in real-time mode, paced at the audio rate
     preroll: float = 0.0                # seconds of the input run first, then the settings applied again
 
-    def render(self, x: np.ndarray, extra: dict | None = None, timeout: float = 900.0) -> tuple[np.ndarray, dict]:
-        """Processes mono x (sent to both channels); returns the mono output, latency removed, and the meta data."""
+    def render(self, x: np.ndarray, extra: dict | None = None, timeout: float = 900.0, stereo: bool = False) -> tuple[np.ndarray, dict]:
+        """Processes mono x (sent to both channels); returns the mono output (or, with stereo, the (2, n)
+        output: loudness is measured on both channels, as BS.1770 sums them), latency removed, and the
+        meta data."""
         settings = dict(self.fixed, **(extra or {}))
         with tempfile.TemporaryDirectory(prefix="zc_bench_") as tmp:
             src, dst = Path(tmp) / "in.wav", Path(tmp) / "out.wav"
@@ -61,12 +63,13 @@ class Processor:
             meta["drift"] = {k: (start[k], end[k]) for k in start if k in end and start[k] != end[k]}
             _, y = wavfile.read(dst)
         y = y.astype(np.float64)
-        y = y.mean(axis=1) if y.ndim > 1 else y
-        lag = residual_lag(x, y)
+        y2 = y.T if y.ndim > 1 else np.vstack([y, y])
+        lag = residual_lag(x, y2.mean(axis=0))
         meta["residual_lag"] = lag
         if lag > 0:   # some plug-ins report less latency than they have
-            y = np.concatenate([y[lag:], np.zeros(lag)])
-        return y[: x.size], meta
+            y2 = np.concatenate([y2[:, lag:], np.zeros((2, lag))], axis=1)
+        y2 = y2[:, : x.size]
+        return (y2 if stereo else y2.mean(axis=0)), meta
 
 
 def residual_lag(x: np.ndarray, y: np.ndarray, max_lag: int = 4800) -> int:
@@ -89,7 +92,7 @@ def interpolate_drive(p: Processor, s: float) -> float:
 
 
 def calibrate(p: Processor, x: np.ndarray, metric, target: float, extra: dict | None = None, iterations: int = 7,
-              decreasing: bool = True, grid: int = 7):
+              decreasing: bool = True, grid: int = 7, stereo: bool = False):
     """The weakest drive at which metric(output) reaches target. `decreasing`: the metric falls as the
     processor works harder (a level spread); otherwise it rises (an attenuation). A coarse grid from
     the weak end finds the first crossing (some processors are not monotonic: past a point, harder
@@ -101,7 +104,7 @@ def calibrate(p: Processor, x: np.ndarray, metric, target: float, extra: dict | 
     def run(s: float):
         nonlocal best
         value = interpolate_drive(p, s)
-        y, meta = p.render(x, dict(extra or {}, **{p.drive[0]: f"{value:.3f}"}))
+        y, meta = p.render(x, dict(extra or {}, **{p.drive[0]: f"{value:.3f}"}), stereo=stereo)
         m = metric(y)
         if best is None or abs(m - target) < abs(best[3] - target):
             best = (value, y, meta, m)
