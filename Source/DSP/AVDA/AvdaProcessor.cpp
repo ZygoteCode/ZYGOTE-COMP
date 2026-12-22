@@ -217,7 +217,7 @@ void AvdaProcessor::reset() noexcept
     lastFreeze = 0.0;
     pendingTick = {};
     tickVlf = tickBody = tickHi = 0.0;
-    tickOnset = false;
+    tickOnset = tickSyllable = false;
     tickSamples = 0;
     leveler.setFreeze (0.0, true);
     prevLevelerPower = 0.0;
@@ -466,9 +466,13 @@ void AvdaProcessor::controlTick() noexcept
         pendingTick.bodyPower = tickBody * inv;
         pendingTick.hiPower = tickHi * inv;
         pendingTick.articulationOnset = tickOnset;
+        pendingTick.syllableFinished = tickSyllable;
+        pendingTick.syllableSpreadDb = syllableEngine.spreadDb();
+        pendingTick.distanceDeficitDb = distanceEngine.deficitDb();
+        pendingTick.distanceEffort = distanceEngine.effort();
         analyzer.update (pendingTick);
         tickVlf = tickBody = tickHi = 0.0;
-        tickOnset = false;
+        tickOnset = tickSyllable = false;
         tickSamples = 0;
     }
 
@@ -968,6 +972,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         tickBody += pBody;
         tickHi += pHi;
         tickOnset = tickOnset || articulationDetector.onsetEvent();
+        tickSyllable = tickSyllable || syllableEngine.syllableFinished();
         ++tickSamples;
         pendingTick.active = pm.active && pm.lowLevel < 0.5;
         pendingTick.levelerDb = leveler.levelDb();

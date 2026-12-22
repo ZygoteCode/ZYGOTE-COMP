@@ -27,6 +27,13 @@ struct VoiceStats
     double vlfPowerSum = 0.0, bodyPowerSum = 0.0, hiPowerSum = 0.0;
     double floorDbLast = -120.0;
     double tickSeconds = 0.0;             // duration of one analysis tick
+    // v0.4: syllable spread (1.25 x MAD of the syllable peaks, at each finished syllable) and the
+    // share of active voice that the distance engine reads as distance (deficit > 4 dB, effort < 0.3).
+    static constexpr int kSpreadBins = 80;                 // 0.25 dB bins from 0 to 20 dB
+    static constexpr double kSpreadBinDb = 0.25;
+    std::array<std::uint32_t, kSpreadBins> syllableSpreadHistogram {};
+    std::uint32_t syllables = 0;
+    std::uint32_t distanceLikeTicks = 0;
 
     [[nodiscard]] double activeSeconds() const noexcept { return activeTicks * tickSeconds; }
     [[nodiscard]] double levelPercentile (double p) const noexcept { return percentile (levelHistogram, p); }
@@ -56,6 +63,9 @@ public:
         double confSibilance, confPlosive, sibilanceDb;
         bool articulationOnset;
         double vlfPower, bodyPower, hiPower;
+        bool syllableFinished = false;       // v0.4
+        double syllableSpreadDb = 0.0;
+        double distanceDeficitDb = 0.0, distanceEffort = 0.0;
     };
 
     void update (const Tick& t) noexcept;
@@ -82,6 +92,7 @@ struct Recommendation
     double confidence = 0.0;     // 0..1, grows with the amount of active voice analysed
     double medianLevelDb = 0.0, dynamicRangeDb = 0.0, phraseRangeDb = 0.0, snrDb = 0.0;
     double sibilantShare = 0.0, plosivesPerMinute = 0.0, onsetsPerSecond = 0.0, lowFrequencyRatioDb = 0.0;
+    double syllableSpreadDb = 0.0, distanceShare = 0.0;   // v0.4
     std::string summary;
 };
 

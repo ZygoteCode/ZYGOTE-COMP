@@ -41,6 +41,8 @@ public:
     [[nodiscard]] const dsp::Recommendation& getLastRecommendation() const noexcept { return last; }
     [[nodiscard]] juce::String getStatusText() const;
     [[nodiscard]] bool isOverridden (const juce::String& parameterId) const { return overridden.count (parameterId) > 0; }
+    /** 1: the parameters AUTO adapted up to v0.3; 2 (v0.4): also Syllable and Distance. */
+    [[nodiscard]] int getScope() const;
 
 private:
     void computeRecommendation();

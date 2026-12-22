@@ -159,7 +159,7 @@ private:
     VoiceAnalyzer analyzer;
     VoiceAnalyzer::Tick pendingTick {};
     double tickVlf = 0.0, tickBody = 0.0, tickHi = 0.0;
-    bool tickOnset = false;
+    bool tickOnset = false, tickSyllable = false;
     int tickSamples = 0;
 
     double cachedAttackMs = -1.0, cachedReleaseMs = -1.0, cachedRmsMs = -1.0, cachedMemTau = -1.0, cachedPeakAttack = -1.0;

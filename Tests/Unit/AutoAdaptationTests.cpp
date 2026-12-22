@@ -119,3 +119,31 @@ TEST_CASE ("Voice analyzer counts only active ticks and publishes snapshots", "[
     REQUIRE (snap.levelHistogram[(std::size_t) VoiceStats::binOf (-20.0)] == 750);
     REQUIRE_THAT (snap.levelPercentile (0.5), WithinAbs (-20.0, 0.5));
 }
+
+TEST_CASE ("AUTO sets Syllable from the syllable spread and Distance from distance-like drops", "[auto][v0.4]")
+{
+    auto withSyllables = [] (double spreadDb, std::uint32_t count) {
+        auto s = uniformVoice (-40.0, -20.0, 30.0);
+        s.syllables = count;
+        s.syllableSpreadHistogram[(std::size_t) (spreadDb / VoiceStats::kSpreadBinDb)] = count;
+        return s;
+    };
+    const auto base = modeDefaults (AvdaMode::Studio);
+    // An even voice (2 dB) needs no syllable leveling, an uneven one (6 dB) gets more.
+    REQUIRE (recommendSettings (withSyllables (2.0, 200), AvdaMode::Studio).parameters.syllable <= base.syllable);
+    const auto uneven = recommendSettings (withSyllables (6.0, 200), AvdaMode::Studio);
+    REQUIRE_THAT (uneven.syllableSpreadDb, WithinAbs (6.125, 1.0e-9));
+    REQUIRE_THAT (uneven.parameters.syllable, WithinAbs (std::min (0.6, base.syllable + 0.15 * (6.125 - 3.0)), 1.0e-9));
+    // Too few syllables: the spread is not trusted.
+    REQUIRE (recommendSettings (withSyllables (6.0, 10), AvdaMode::Studio).parameters.syllable == base.syllable);
+    // Transparent stays as it is.
+    REQUIRE (recommendSettings (withSyllables (6.0, 200), AvdaMode::Transparent).parameters.syllable
+             == modeDefaults (AvdaMode::Transparent).syllable);
+
+    auto s = uniformVoice (-40.0, -20.0, 30.0);
+    REQUIRE (recommendSettings (s, AvdaMode::Studio).parameters.distance == base.distance); // no drops: unchanged
+    s.distanceLikeTicks = s.activeTicks / 5;                                                   // 20 % of the voice
+    const auto moving = recommendSettings (s, AvdaMode::Studio);
+    REQUIRE_THAT (moving.distanceShare, WithinAbs (0.2, 1.0e-3));
+    REQUIRE_THAT (moving.parameters.distance, WithinAbs (0.7, 1.0e-3));
+}

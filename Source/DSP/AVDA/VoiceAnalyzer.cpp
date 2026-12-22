@@ -59,6 +59,14 @@ void VoiceAnalyzer::update (const Tick& t) noexcept
         working.vlfPowerSum += t.vlfPower;
         working.bodyPowerSum += t.bodyPower;
         working.hiPowerSum += t.hiPower;
+        if (t.distanceDeficitDb > 4.0 && t.distanceEffort < 0.3)
+            ++working.distanceLikeTicks;
+    }
+    if (t.syllableFinished)
+    {
+        ++working.syllables;
+        ++working.syllableSpreadHistogram[(std::size_t) std::clamp ((int) (t.syllableSpreadDb / VoiceStats::kSpreadBinDb), 0,
+                                                                     VoiceStats::kSpreadBins - 1)];
     }
     if (plosiveArmed && t.confPlosive > 0.5)
     {
@@ -90,6 +98,8 @@ void VoiceAnalyzer::readSnapshot (VoiceStats& out) noexcept
 }
 
 //==================================================================================================
+static constexpr std::uint32_t kMinSyllables = 30; // syllables before the spread is trusted
+
 Recommendation recommendSettings (const VoiceStats& s, AvdaMode mode) noexcept
 {
     Recommendation r;
@@ -167,6 +177,26 @@ Recommendation recommendSettings (const VoiceStats& s, AvdaMode mode) noexcept
     if (r.lowFrequencyRatioDb > -6.0)
         p.sidechainHpfHz = 120.0;
 
+    // Syllable and distance engines (v0.4, docs/DSP_MATHEMATICS.md section 9.2). Syllable: from the
+    // median syllable spread, 0.15 per dB above 3 dB (an even read voice), at most 0.6. Distance: on when
+    // more than 5 % of the active voice reads as distance (deficit > 4 dB without effort evidence),
+    // 0.4 at 5 % rising to 0.8 at 25 %. Transparent mode stays as it is.
+    if (s.syllables >= kMinSyllables)
+    {
+        std::uint32_t seen = 0;
+        const std::uint32_t half = s.syllables / 2;
+        int b = 0;
+        for (; b < VoiceStats::kSpreadBins; ++b)
+            if ((seen += s.syllableSpreadHistogram[(std::size_t) b]) > half)
+                break;
+        r.syllableSpreadDb = ((double) b + 0.5) * VoiceStats::kSpreadBinDb;
+        if (mode != AvdaMode::Transparent)
+            p.syllable = std::clamp (p.syllable + 0.15 * (r.syllableSpreadDb - 3.0), 0.0, std::max (p.syllable, 0.6));
+    }
+    r.distanceShare = (double) s.distanceLikeTicks / (double) s.activeTicks;
+    if (mode != AvdaMode::Transparent && r.distanceShare > 0.05)
+        p.distance = std::max (p.distance, std::clamp (0.4 + 2.0 * (r.distanceShare - 0.05), 0.4, 0.8));
+
     // Lift only when phrases vary and the noise floor leaves room (SNR margin as in section 4.2).
     if (r.phraseRangeDb > 6.0 && r.snrDb > 35.0 && mode != AvdaMode::Transparent)
         p.liftDb = std::clamp ((r.phraseRangeDb - 4.0) * 0.5, 0.0, 6.0);
@@ -174,8 +204,10 @@ Recommendation recommendSettings (const VoiceStats& s, AvdaMode mode) noexcept
         p.liftDb = std::min (p.liftDb, std::max (0.0, (r.snrDb - 30.0) * 0.5));
 
     char text[256];
-    std::snprintf (text, sizeof (text), "Median %.1f dB, range %.1f dB, phrase range %.1f dB, SNR %.0f dB, sibilance %.0f %%, pops %.1f/min",
-                   r.medianLevelDb, r.dynamicRangeDb, r.phraseRangeDb, r.snrDb, 100.0 * r.sibilantShare, r.plosivesPerMinute);
+    std::snprintf (text, sizeof (text), "Median %.1f dB, range %.1f dB, phrase range %.1f dB, SNR %.0f dB, sibilance %.0f %%, pops %.1f/min, "
+                   "syllable spread %.1f dB, distance %.0f %%",
+                   r.medianLevelDb, r.dynamicRangeDb, r.phraseRangeDb, r.snrDb, 100.0 * r.sibilantShare, r.plosivesPerMinute,
+                   r.syllableSpreadDb, 100.0 * r.distanceShare);
     r.summary = text;
     return r;
 }

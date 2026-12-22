@@ -9,13 +9,21 @@ namespace
 {
     const juce::Identifier kAutoEnabled { "autoEnabled" };
     const juce::Identifier kAutoAmount { "autoAmount" };
+    // What AUTO adapts: 1 = up to v0.3 (dynamics, de-ess, plosive, lift, sidechain HPF); 2 (v0.4) also
+    // Syllable and Distance. A session saved by an older version gets scope 1 when it is loaded (the
+    // processor sets it), so with AUTO on it sounds as it did; switching AUTO on again, or a new
+    // instance, gives scope 2.
+    const juce::Identifier kAutoScope { "autoScope" };
 } // namespace
 
 AutoController::AutoController (ZygoteCompProcessor& p) : processor (p) {}
 
 void AutoController::setEnabled (bool shouldBeEnabled)
 {
-    processor.getValueTreeState().state.setProperty (kAutoEnabled, shouldBeEnabled, nullptr);
+    auto& tree = processor.getValueTreeState().state;
+    if (shouldBeEnabled && ! (bool) tree.getProperty (kAutoEnabled, false))
+        tree.setProperty (kAutoScope, 2, nullptr);
+    tree.setProperty (kAutoEnabled, shouldBeEnabled, nullptr);
     if (shouldBeEnabled)
         lastWritten.clear(); // current values become the reference for override detection
 }
@@ -84,6 +92,16 @@ void AutoController::apply (bool force)
     writeParameter (params::id::plosiveCut, blend (base.plosiveCutDb, r.plosiveCutDb), 1.5, force);
     writeParameter (params::id::lift, blend (base.liftDb, r.liftDb), 1.0, force);
     writeParameter (params::id::sidechainHpf, blend (base.sidechainHpfHz, r.sidechainHpfHz), 10.0, force);
+    if (getScope() >= 2)
+    {
+        writeParameter (params::id::syllable, blend (base.syllable, r.syllable), 0.05, force);
+        writeParameter (params::id::distance, blend (base.distance, r.distance), 0.05, force);
+    }
+}
+
+int AutoController::getScope() const
+{
+    return (int) processor.getValueTreeState().state.getProperty (kAutoScope, 2);
 }
 
 void AutoController::writeParameter (const char* id, double target, double hysteresis, bool force)

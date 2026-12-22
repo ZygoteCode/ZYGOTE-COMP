@@ -97,3 +97,27 @@ TEST_CASE ("Restarting the analysis clears the statistics on the audio thread", 
     p.getAutoController().update();
     REQUIRE (p.getAutoController().getLastRecommendation().confidence < 0.05);
 }
+
+TEST_CASE ("AUTO adapts Syllable and Distance only outside sessions saved before v0.4", "[auto][state]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    {
+        zygote::ZygoteCompProcessor fresh;
+        REQUIRE (fresh.getAutoController().getScope() == 2);
+    }
+    // A v0.3 session with AUTO on keeps the v0.3 scope until AUTO is switched on again.
+    zygote::ZygoteCompProcessor p;
+    auto tree = p.getValueTreeState().copyState();
+    tree.setProperty ("stateVersion", 3, nullptr);
+    tree.setProperty ("autoEnabled", true, nullptr);
+    tree.removeProperty ("autoScope", nullptr);
+    juce::MemoryBlock data;
+    if (auto xml = tree.createXml())
+        juce::AudioProcessor::copyXmlToBinary (*xml, data);
+    p.setStateInformation (data.getData(), (int) data.getSize());
+    REQUIRE (p.getAutoController().isEnabled());
+    REQUIRE (p.getAutoController().getScope() == 1);
+    p.getAutoController().setEnabled (false);
+    p.getAutoController().setEnabled (true);
+    REQUIRE (p.getAutoController().getScope() == 2);
+}

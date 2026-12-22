@@ -292,6 +292,10 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
     // A/B compare and the undo steps belong to the state just loaded.
     history.restoreCompareState (compare);
 
+    // A session from before v0.4 keeps what its AUTO adapted (not Syllable and Distance).
+    if ((int) tree.getProperty ("stateVersion", 1) < 4 && ! state.state.hasProperty ("autoScope"))
+        state.state.setProperty ("autoScope", 1, nullptr);
+
     if (ref.isValid())
     {
         // A v0.2.0 session has no "levelMedium": its "levelSlow" is the same vowel-nucleus measure

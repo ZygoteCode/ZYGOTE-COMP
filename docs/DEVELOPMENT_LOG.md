@@ -438,3 +438,11 @@ Sul parlato vero la v0.3.1 toccava parti della voce (consonanti sorde attaccate 
 fischiati restano un limite: un fischio forte quanto il rumore del respiro ne alza il livello e lo avvicina a quello
 della voce, così a Breath 12 dB il respiro scende di 3,7 dB invece di 6,7 (con il fischio 6 dB più forte: 2,4 dB).
 Breath a 0 (default) resta identico bit per bit.
+
+**AUTO anche per Syllable e Distance (punto 15).** Il motore pubblica due statistiche nuove: la dispersione delle
+sillabe (1,25 × MAD dei picchi, a ogni sillaba finita) e la quota di voce attiva che il motore della distanza legge
+come distanza (deficit > 4 dB senza indizi di sforzo). Regole: Syllable = valore del modo + 0,15 per dB di dispersione
+mediana sopra 3 dB (voce letta uniforme), al massimo 0,6, dopo almeno 30 sillabe; Distance ≥ 0,4 quando più del 5 %
+della voce è "distanza", fino a 0,8 al 25 %. Transparent resta com'è. Le sessioni salvate prima della v0.4 con AUTO
+acceso mantengono l'ambito di prima (AUTO non tocca Syllable e Distance) finché AUTO non viene riacceso: suonano come
+prima. Audio identico (sono solo statistiche). Le regole sono scelte di progetto, non tarate su ascolti.
