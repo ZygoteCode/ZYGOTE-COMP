@@ -24,3 +24,6 @@ __pycache__/
 .vs/
 .vscode/
 *.user
+
+# Competitor measurements with vendor names stay local (licence terms)
+Analysis/Reports/private/

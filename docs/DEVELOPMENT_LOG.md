@@ -325,3 +325,40 @@ sforzo di 8 dB con sola inclinazione (10 → 25 %, un tratto della voce sintetic
 **Test**: 8 nuovi e 1 sostituito (134 in totale). **Strumenti**: `zygote_render --telemetry-every`.
 **Aperto**: nel parlato metà del calo si recupera in circa 4 s; manca un corpus di parlato piano/forte vero;
 ascolti e prove in DAW.
+
+## 2026-12-22 · v0.4.0 (in corso) · Confronto con prodotti veri, monitoraggio, consegna ad anello chiuso
+
+**Banco di prova con plug-in commerciali (M13).** Nuovo `Tools/BenchHost` (host VST3 JUCE senza interfaccia):
+rende un WAV attraverso qualsiasi VST3 installato, toglie la latenza dichiarata (e quella residua, misurata per
+correlazione), riporta carico in tempo reale e i valori dei parametri a inizio e fine render. Opzioni `--preroll`
+(alcuni plug-in riscrivono da soli le proprie impostazioni dopo i primi secondi: smart:comp 3 dopo circa 6 s
+porta soglia da −45 a −30,7 dB, cambia ratio e attacco e accende la compressione spettrale; con 10 s di pre-roll e
+reimpostazione il guadagno resta stabile) e `--realtime` (ritmo reale: stesso comportamento, quindi non è un
+artefatto del render veloce). Taratura a parità di lavoro: griglia dal lato debole, poi bisezione sul primo
+attraversamento (Pro-C 3 non è monotono: oltre −38 dB di soglia la dispersione dei livelli torna a crescere, la
+bisezione semplice lo mancava). I plug-in Waves V16 non si istanziano senza interfaccia: non misurabili per ora.
+I risultati con i nomi dei prodotti restano in `Analysis/Reports/private/` (fuori da git).
+
+**Monitoraggio e flusso di lavoro (punti 17–20).** Annulla/ripeti (`EditHistory`: un passo per azione — gesto,
+preset, modo, cambio A/B; automazione e AUTO non registrati), A/B con copia (slot salvati nella sessione), DELTA
+(elaborato meno originale), MATCH (bypass alla loudness dell'elaborato: K-weighting, 3 s, solo durante la voce),
+chiave esterna (side-chain per livellatore e picchi; gli altri motori seguono la voce). Spenti: identità esatta
+(test). Stato versione 4.
+
+**Loudness target ad anello chiuso (punto 14).** In v0.3 a −23 LUFS l'errore era 0,03 LU: tutto l'errore a −14 e
+−16 veniva dal limiter true-peak. Ora la perdita del limiter è misurata (loudness scorrevole, τ 3 s, all'ingresso e
+all'uscita del limiter) e restituita al guadagno. Primo tentativo con la finestra di 20 s: +0,6 LU sul canto, perché
+la finestra ricordava la limitazione pesante dei primi secondi (guadagno ancora alto) e teneva su il guadagno.
+
+| Materiale | Target | v0.3.1 | v0.4 |
+|---|---|---|---|
+| voce maschile, parlato | −14 | −15,06 | −14,05 |
+| voce femminile, parlato | −14 | −14,49 | −13,94 |
+| voce maschile, canto | −14 | −14,70 | −13,80 |
+| voce maschile, parlato | −16 | −16,37 | −15,87 |
+| voce femminile, parlato | −16 | −16,10 | −15,95 |
+| voce maschile, canto | −16 | −16,17 | −15,85 |
+| tutti | −23 | identico | identico |
+
+Prezzo: il limiter lavora di più (riduzione massima 5,2 → 7,7 dB sul parlato maschile, 7,9 → 9,5 dB sul canto),
+che è quanto serve per arrivare al target con −1 dBTP. Senza true peak o senza target: identico alla v0.3.1.

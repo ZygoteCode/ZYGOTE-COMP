@@ -868,6 +868,19 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             yProc[c] = y;
             yDry[c] = uOut;
         }
+        // Closed loop around the true-peak limiter (DSP_MATHEMATICS 16.4): the loudness it takes
+        // away is measured and given back to the target gain.
+        if (target.loudnessTarget > 0 && tpState != RoomState::Off)
+        {
+            double gained[kMaxChannels] {};
+            for (int c = 0; c < C; ++c)
+                gained[c] = wPre[c] * gTarget;
+            loudnessTarget.observeLimiter (gained, yProc, C);
+        }
+        else
+        {
+            loudnessTarget.resetLoop();
+        }
 
         // 7c. Monitoring (v0.4, DSP_MATHEMATICS 17): Match measures the K-weighted loudness of the
         // processed and of the bypass signal during voice (3 s) and scales the bypass signal to the
