@@ -51,7 +51,13 @@ namespace
 
 bool isExcludedFromPresets (const juce::String& parameterId)
 {
-    return parameterId == id::bypass || parameterId == id::lookahead || parameterId == id::truePeak;
+    return isMonitoringParameter (parameterId) || parameterId == id::lookahead || parameterId == id::truePeak
+        || parameterId == id::externalSidechain;
+}
+
+bool isMonitoringParameter (const juce::String& parameterId)
+{
+    return parameterId == id::bypass || parameterId == id::delta || parameterId == id::bypassMatch;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
@@ -125,6 +131,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (std::make_unique<juce::AudioParameterChoice> (ParameterID { id::loudnessTarget, 3 }, "Loudness Target", targets, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::truePeak, 3 }, "True Peak", false));
     addFloat (layout, id::truePeakCeiling, "True Peak Ceiling", NormalisableRange<float> (-9.0f, 0.0f, 0.1f), -1.0f, formatDbtp, "dBTP", 3);
+    // v0.4 (version hint 4): monitoring and routing switches, all off by default.
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::delta, 4 }, "Delta", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::bypassMatch, 4 }, "Bypass Match", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::externalSidechain, 4 }, "External Side-Chain", false));
     return layout;
 }
 
@@ -180,6 +190,9 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
     loudnessTarget = get (id::loudnessTarget);
     truePeak = get (id::truePeak);
     truePeakCeiling = get (id::truePeakCeiling);
+    delta = get (id::delta);
+    bypassMatch = get (id::bypassMatch);
+    externalSidechain = get (id::externalSidechain);
 }
 
 dsp::AvdaParameters ParameterReader::read() const noexcept
@@ -229,6 +242,9 @@ dsp::AvdaParameters ParameterReader::read() const noexcept
     p.loudnessTarget        = juce::jlimit (0, dsp::kNumLoudnessTargets - 1, juce::roundToInt (loudnessTarget->load()));
     p.truePeak              = truePeak->load() >= 0.5f;
     p.truePeakCeilingDb     = truePeakCeiling->load();
+    p.delta                 = delta->load() >= 0.5f;
+    p.bypassMatch           = bypassMatch->load() >= 0.5f;
+    p.externalSidechain     = externalSidechain->load() >= 0.5f;
     return p;
 }
 

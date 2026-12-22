@@ -49,6 +49,9 @@ public:
                   std::function<void (int)> onLoadRecommended);
     void resized() override;
 
+    /** Brackets a mode switch and its recommended settings as one compound edit (undo / redo). */
+    std::function<void()> onEditBegin, onEditEnd;
+
 private:
     void select (int index, bool loadRecommended);
     void refresh (int index);

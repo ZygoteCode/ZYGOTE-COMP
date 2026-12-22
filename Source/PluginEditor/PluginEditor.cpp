@@ -109,7 +109,17 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
                 "Oversampled true-peak limiter at the very end: no output sample and no inter-sample peak (as a "
                 "BS.1770 meter reads it) exceeds the ceiling. Adds about 2 ms of latency, reported to the host."),
       truePeakCeiling (p.getValueTreeState(), params::id::truePeakCeiling, "Ceiling", c::peak,
-                       "True-peak ceiling of the output (dBTP). -1 dBTP suits most podcast, streaming and broadcast specifications.")
+                       "True-peak ceiling of the output (dBTP). -1 dBTP suits most podcast, streaming and broadcast specifications."),
+      delta (p.getValueTreeState(), params::id::delta, "DELTA",
+             "Listen to the difference only: the processed signal minus the original (at matched loudness when MATCH "
+             "is on), to hear exactly what the processing changes. Monitoring only: switch it off before rendering."),
+      bypassMatch (p.getValueTreeState(), params::id::bypassMatch, "MATCH",
+                   "Loudness-matched bypass: BYPASS plays the original at the loudness of the processed signal "
+                   "(K-weighted, measured on the voice over 3 s), so the comparison is about sound, not level."),
+      externalKey (p.getValueTreeState(), params::id::externalSidechain, "EXT KEY",
+                   "External side-chain: the leveler and the peak control follow the plugin's side-chain input (route "
+                   "a key signal to it in the host); the syllable, distance, breath, de-ess and plosive engines keep "
+                   "following the voice. Without a side-chain signal the plugin keeps using its own input.")
 {
     setupComboLabel (characterLabel, "CHARACTER");
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (p.getValueTreeState().getParameter (params::id::character)))
@@ -191,8 +201,10 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
              &releaseButton, &distanceStatus, &bypass, &autoGain, &advancedButton, &pageDynamics, &pageSyllable,
              &pageDistance, &autoButton, &recommendButton, &autoAmountSlider, &autoAmountLabel, &characterBox,
              &characterLabel, &drive, &lookaheadBox, &lookaheadLabel, &breath, &room, &pageDelivery, &loudnessTargetBox,
-             &loudnessTargetLabel, &truePeak, &truePeakCeiling, &loudnessResetButton, &deliveryReadout })
+             &loudnessTargetLabel, &truePeak, &truePeakCeiling, &loudnessResetButton, &deliveryReadout, &undoButton,
+             &redoButton, &slotAButton, &slotBButton, &copySlotButton, &delta, &bypassMatch, &externalKey })
         addAndMakeVisible (comp);
+    refreshHistoryControls();
 
     auto& autoCtl = p.getAutoController();
     autoButton.setClickingTogglesState (true);
@@ -204,7 +216,38 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
     autoButton.setTitle ("Automatic adaptation");
     autoButton.onClick = [this] { processor.getAutoController().setEnabled (autoButton.getToggleState()); };
     recommendButton.setTooltip ("Apply the recommended settings now (also clears manual overrides of AUTO).");
-    recommendButton.onClick = [this] { processor.getAutoController().resetToRecommended(); };
+    recommendButton.onClick = [this] {
+        const EditHistory::ScopedAction edit (&processor.getEditHistory());
+        processor.getAutoController().resetToRecommended();
+    };
+
+    // Undo / redo and A/B compare. A mode switch with its settings and a preset load are one step each.
+    modeSelector.onEditBegin = [this] { processor.getEditHistory().beginAction(); };
+    modeSelector.onEditEnd = [this] { processor.getEditHistory().endAction(); };
+    presetBar.onEditBegin = [this] { processor.getEditHistory().beginAction(); };
+    presetBar.onEditEnd = [this] { processor.getEditHistory().endAction(); };
+    undoButton.setTooltip ("Undo the last edit (Ctrl+Z). A preset, a mode switch and an A/B switch are one step each; "
+                           "host automation and the AUTO adaptation are not recorded.");
+    redoButton.setTooltip ("Redo the edit just undone (Ctrl+Shift+Z or Ctrl+Y).");
+    undoButton.setTitle ("Undo");
+    redoButton.setTitle ("Redo");
+    undoButton.onClick = [this] { processor.getEditHistory().undo(); refreshHistoryControls(); };
+    redoButton.onClick = [this] { processor.getEditHistory().redo(); refreshHistoryControls(); };
+    const juce::String slotTip ("A/B compare: A and B each keep a complete set of the sound controls; click to switch. "
+                                "Lookahead, true peak, the external key and the monitoring switches are shared. "
+                                "Both slots are saved with the session.");
+    for (auto* b : { &slotAButton, &slotBButton })
+    {
+        b->setTooltip (slotTip);
+        b->setColour (juce::TextButton::buttonOnColourId, c::accent.withAlpha (0.55f));
+    }
+    slotAButton.setTitle ("Compare slot A");
+    slotBButton.setTitle ("Compare slot B");
+    slotAButton.onClick = [this] { processor.getEditHistory().selectSlot (0); refreshHistoryControls(); };
+    slotBButton.onClick = [this] { processor.getEditHistory().selectSlot (1); refreshHistoryControls(); };
+    copySlotButton.setTitle ("Copy to the other slot");
+    copySlotButton.onClick = [this] { processor.getEditHistory().copyToOtherSlot(); refreshHistoryControls(); };
+    setWantsKeyboardFocus (true);
 
     setupComboLabel (autoAmountLabel, "AUTO AMOUNT");
     autoAmountSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -237,7 +280,41 @@ ZygoteCompEditor::ZygoteCompEditor (ZygoteCompProcessor& p)
 ZygoteCompEditor::~ZygoteCompEditor()
 {
     stopTimer();
+    processor.getEditHistory().commitOpenActions(); // an edit left open by a drag in progress
     setLookAndFeel (nullptr);
+}
+
+bool ZygoteCompEditor::keyPressed (const juce::KeyPress& key)
+{
+    using juce::KeyPress;
+    using juce::ModifierKeys;
+    if (key == KeyPress ('z', ModifierKeys::commandModifier, 0))
+    {
+        processor.getEditHistory().undo();
+        refreshHistoryControls();
+        return true;
+    }
+    if (key == KeyPress ('z', ModifierKeys::commandModifier | ModifierKeys::shiftModifier, 0)
+        || key == KeyPress ('y', ModifierKeys::commandModifier, 0))
+    {
+        processor.getEditHistory().redo();
+        refreshHistoryControls();
+        return true;
+    }
+    return false;
+}
+
+void ZygoteCompEditor::refreshHistoryControls()
+{
+    auto& history = processor.getEditHistory();
+    historySeen = history.getChangeCount();
+    undoButton.setEnabled (history.canUndo());
+    redoButton.setEnabled (history.canRedo());
+    const int slot = history.getActiveSlot();
+    slotAButton.setToggleState (slot == 0, juce::dontSendNotification);
+    slotBButton.setToggleState (slot == 1, juce::dontSendNotification);
+    copySlotButton.setButtonText (slot == 0 ? "A>B" : "B>A");
+    copySlotButton.setTooltip (slot == 0 ? "Copy the current settings (A) to slot B." : "Copy the current settings (B) to slot A.");
 }
 
 void ZygoteCompEditor::showPage (Page newPage)
@@ -292,14 +369,26 @@ void ZygoteCompEditor::paint (juce::Graphics& g)
     g.fillRect (getLocalBounds());
 
     auto h = headerArea.toFloat();
+    // The title shrinks to fit the space the preset browser leaves; the subtitle shows when it fits.
+    const float titleRoom = (float) presetBar.getX() - 30.0f;
+    float titleSize = h.getHeight() * 0.46f;
+    float titleW = juce::GlyphArrangement::getStringWidth (ui::displayFont (titleSize), "ZYGOTE COMP");
+    if (titleW > titleRoom && titleW > 0.0f)
+    {
+        titleSize *= juce::jmax (0.6f, titleRoom / titleW);
+        titleW = juce::GlyphArrangement::getStringWidth (ui::displayFont (titleSize), "ZYGOTE COMP");
+    }
     g.setColour (c::textPrimary);
-    g.setFont (ui::displayFont (h.getHeight() * 0.46f));
+    g.setFont (ui::displayFont (titleSize));
     g.drawText ("ZYGOTE COMP", h.withTrimmedLeft (18.0f), juce::Justification::centredLeft);
-    const float titleW = juce::GlyphArrangement::getStringWidth (ui::displayFont (h.getHeight() * 0.46f), "ZYGOTE COMP");
-    g.setColour (c::textMuted);
-    g.setFont (ui::font (h.getHeight() * 0.22f, true));
-    g.drawText (juce::String (juce::CharPointer_UTF8 ("ADAPTIVE VOCAL DYNAMICS  \xc2\xb7  AVDA")),
-                h.withTrimmedLeft (30.0f + titleW), juce::Justification::centredLeft);
+    const juce::String subtitle (juce::CharPointer_UTF8 ("ADAPTIVE VOCAL DYNAMICS  \xc2\xb7  AVDA"));
+    const auto subtitleFont = ui::font (h.getHeight() * 0.22f, true);
+    if (30.0f + titleW + juce::GlyphArrangement::getStringWidth (subtitleFont, subtitle) + 12.0f <= (float) presetBar.getX())
+    {
+        g.setColour (c::textMuted);
+        g.setFont (subtitleFont);
+        g.drawText (subtitle, h.withTrimmedLeft (30.0f + titleW), juce::Justification::centredLeft);
+    }
     g.setColour (c::panelEdge);
     g.drawHorizontalLine (headerArea.getBottom(), 0.0f, (float) getWidth());
 }
@@ -384,11 +473,25 @@ void ZygoteCompEditor::resized()
     headerArea = r.removeFromTop (px (56.0f));
     {
         auto h = headerArea.reduced (px (14.0f), px (12.0f));
-        bypass.setBounds (h.removeFromRight (px (110.0f)));
+        // Monitoring: bypass, matched bypass, difference.
+        bypass.setBounds (h.removeFromRight (px (100.0f)));
+        h.removeFromRight (px (4.0f));
+        bypassMatch.setBounds (h.removeFromRight (px (80.0f)));
+        h.removeFromRight (px (4.0f));
+        delta.setBounds (h.removeFromRight (px (80.0f)));
+        h.removeFromRight (px (14.0f));
+        // A/B compare, undo / redo, preset browser.
+        copySlotButton.setBounds (h.removeFromRight (px (46.0f)));
+        h.removeFromRight (px (3.0f));
+        slotBButton.setBounds (h.removeFromRight (px (28.0f)));
+        h.removeFromRight (px (3.0f));
+        slotAButton.setBounds (h.removeFromRight (px (28.0f)));
+        h.removeFromRight (px (10.0f));
+        redoButton.setBounds (h.removeFromRight (px (52.0f)));
+        h.removeFromRight (px (3.0f));
+        undoButton.setBounds (h.removeFromRight (px (52.0f)));
         h.removeFromRight (px (12.0f));
-        autoGain.setBounds (h.removeFromRight (px (130.0f)));
-        h.removeFromRight (px (16.0f));
-        presetBar.setBounds (h.removeFromRight (juce::jmin (px (470.0f), h.getWidth() - px (380.0f))).reduced (0, px (1.0f)));
+        presetBar.setBounds (h.removeFromRight (juce::jmin (px (470.0f), h.getWidth() - px (190.0f))).reduced (0, px (1.0f)));
     }
 
     r.reduce (px (14.0f), px (10.0f));
@@ -397,6 +500,8 @@ void ZygoteCompEditor::resized()
         recommendButton.setBounds (row.removeFromRight (px (170.0f)));
         row.removeFromRight (px (6.0f));
         autoButton.setBounds (row.removeFromRight (px (78.0f)));
+        row.removeFromRight (px (6.0f));
+        autoGain.setBounds (row.removeFromRight (px (124.0f)));
         row.removeFromRight (px (14.0f));
         modeSelector.setBounds (row);
     }
@@ -408,6 +513,8 @@ void ZygoteCompEditor::resized()
         auto look = bar.removeFromRight (px (210.0f));
         lookaheadLabel.setBounds (look.removeFromLeft (px (96.0f)));
         lookaheadBox.setBounds (look.reduced (0, px (1.0f)));
+        bar.removeFromRight (px (10.0f));
+        externalKey.setBounds (bar.removeFromRight (px (104.0f)));
         const int tabW = px (110.0f);
         pageDynamics.setBounds (bar.removeFromLeft (tabW));
         bar.removeFromLeft (px (4.0f));
@@ -469,6 +576,17 @@ void ZygoteCompEditor::refreshFromProcessor()
     constexpr float dt = 1.0f / 50.0f;
     const int ch = m.numChannels.load (std::memory_order_relaxed);
     auto& vts = processor.getValueTreeState();
+
+    if (processor.getEditHistory().getChangeCount() != historySeen)
+        refreshHistoryControls();
+    {
+        // The external key is asked for but the host feeds no side-chain: say so on the switch.
+        const bool keyOn = vts.getRawParameterValue (params::id::externalSidechain)->load() >= 0.5f;
+        const bool missing = keyOn && ! m.sidechainConnected.load (std::memory_order_relaxed);
+        const juce::String keyText (missing ? "KEY: NONE" : "EXT KEY");
+        if (externalKey.button.getButtonText() != keyText)
+            externalKey.button.setButtonText (keyText);
+    }
 
     const float inL = MeterState::take (m.inputPeak[0]), inR = MeterState::take (m.inputPeak[1]);
     const float outL = MeterState::take (m.outputPeak[0]), outR = MeterState::take (m.outputPeak[1]);

@@ -19,3 +19,15 @@ if (ZYGOTE_BUILD_PLUGIN)
     target_link_libraries(zygote_ui_snapshot PRIVATE zygote_plugin_shared)
     set_target_properties(zygote_ui_snapshot PROPERTIES FOLDER "ZYGOTE")
 endif()
+
+# zygote_bench_host: renders audio files through any installed VST3 plug-in (comparison with other
+# processors, Analysis/Python/run_m13_competitors.py). A development tool: not shipped, not tested by ctest.
+if (ZYGOTE_BUILD_PLUGIN)
+    add_executable(zygote_bench_host BenchHost/Main.cpp)
+    # Modal loops on: the host pumps the message thread after preparing a plug-in (some finish loading there).
+    target_compile_definitions(zygote_bench_host PRIVATE
+        JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(zygote_bench_host PRIVATE
+        juce::juce_audio_processors juce::juce_audio_formats juce::juce_recommended_config_flags)
+    set_target_properties(zygote_bench_host PROPERTIES FOLDER "ZYGOTE")
+endif()

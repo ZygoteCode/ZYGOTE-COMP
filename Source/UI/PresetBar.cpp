@@ -22,8 +22,8 @@ PresetBar::PresetBar (presets::PresetManager& m, juce::AudioProcessorValueTreeSt
     nextButton.setTitle ("Next preset");
     favButton.setTitle ("Favourite");
 
-    prevButton.onClick = [this] { if (manager.loadNext (-1)) snapshotValues(); update(); };
-    nextButton.onClick = [this] { if (manager.loadNext (+1)) snapshotValues(); update(); };
+    prevButton.onClick = [this] { step (-1); };
+    nextButton.onClick = [this] { step (+1); };
     nameButton.onClick = [this] { showPresetMenu(); };
     favButton.onClick = [this] {
         manager.toggleFavourite (manager.getCurrentIndex());
@@ -84,7 +84,24 @@ void PresetBar::update()
 
 void PresetBar::loadIndex (int index)
 {
-    if (manager.load (index))
+    if (onEditBegin)
+        onEditBegin();
+    const bool loaded = manager.load (index);
+    if (onEditEnd)
+        onEditEnd();
+    if (loaded)
+        snapshotValues();
+    update();
+}
+
+void PresetBar::step (int direction)
+{
+    if (onEditBegin)
+        onEditBegin();
+    const bool loaded = manager.loadNext (direction);
+    if (onEditEnd)
+        onEditEnd();
+    if (loaded)
         snapshotValues();
     update();
 }

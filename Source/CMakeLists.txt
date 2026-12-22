@@ -22,6 +22,7 @@ target_sources(zygote_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/Parameters/ParameterLayout.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/AutoController.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/EditHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Meters.cpp"

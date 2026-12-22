@@ -6,6 +6,7 @@
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
 #include "Utilities/AutoController.h"
+#include "Utilities/EditHistory.h"
 
 namespace zygote
 {
@@ -40,6 +41,9 @@ struct MeterState
     std::atomic<bool> truePeakActive { false }, roomActive { false }, roomAvailable { false };
     std::atomic<int> numChannels { 2 };
     std::atomic<int> latencySamples { 0 };
+    // v0.4: loudness-matched bypass gain, external side-chain (connected = the host feeds the bus)
+    std::atomic<float> matchGainDb {};
+    std::atomic<bool> sidechainActive { false }, sidechainConnected { false };
 
     static void raise (std::atomic<float>& a, float v) noexcept
     {
@@ -113,6 +117,9 @@ public:
     /** Current plugin latency as reported to the host (samples). */
     int getReportedLatency() const noexcept { return getLatencySamples(); }
 
+    /** Undo / redo and A/B compare of the user's edits (message thread). */
+    EditHistory& getEditHistory() noexcept { return history; }
+
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
@@ -125,6 +132,7 @@ private:
     static constexpr int kDistanceNone = 0, kDistanceLearn = 1, kDistanceRelease = 2, kDistanceRestore = 3;
 
     juce::AudioProcessorValueTreeState state;
+    EditHistory history;
     params::ParameterReader reader;
     dsp::AvdaProcessor avda;
     MeterState meters;

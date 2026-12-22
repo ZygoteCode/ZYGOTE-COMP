@@ -84,6 +84,11 @@ struct AvdaParameters
     // Optional lookahead (DSP_MATHEMATICS section 13): 0 = zero latency (default).
     double lookaheadMs         = 0.0;     // 0..40
 
+    // v0.4: monitoring and routing (not part of a sound: presets leave them alone).
+    bool   delta               = false;   // output = processed - bypass signal (what the processing changes)
+    bool   bypassMatch         = false;   // bypass at the processed loudness (level-matched comparison)
+    bool   externalSidechain   = false;   // leveler and peak detectors keyed from the side-chain input
+
     double inputGainDb     = 0.0;
     double outputGainDb    = 0.0;
     double mix             = 1.0;     // 0..1

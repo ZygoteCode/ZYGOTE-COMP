@@ -19,10 +19,14 @@ public:
     /** Called periodically by the editor: refreshes the name and the "modified" marker. */
     void update();
 
+    /** Brackets a preset load as one compound edit (undo / redo). */
+    std::function<void()> onEditBegin, onEditEnd;
+
 private:
     void showPresetMenu();
     void showActionsMenu();
     void loadIndex (int index);
+    void step (int direction);
     void askForName (const juce::String& title, const juce::String& initial, std::function<void (juce::String)> onOk);
     void snapshotValues();
     bool valuesChanged() const;

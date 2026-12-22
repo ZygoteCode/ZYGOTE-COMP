@@ -29,6 +29,13 @@ namespace
     constexpr double kParamTauS    = 0.030;
     constexpr double kGainTauS     = 0.010;
     constexpr double kBypassFadeS  = 0.020;
+    // Loudness-matched bypass (DSP_MATHEMATICS 17.2): 3 s power average during voice, gain moves
+    // with 0.1 s, at most +-24 dB, applied once 0.5 s of voice has been measured (weight 1 - e^-1/6).
+    constexpr double kMatchTauS      = 3.0;
+    constexpr double kMatchGainTauS  = 0.1;
+    constexpr double kMatchMinWeight = 0.15;
+    constexpr double kMatchMinGain   = 0.0630957344480193; // -24 dB
+    constexpr double kMatchMaxGain   = 15.848931924611133; // +24 dB
     constexpr double kFastEnvelopeS = 0.005; // common time constant of the fast band envelopes
     constexpr double kSyllableEnvelopeS = 0.015; // nucleus detection: smooths F0 ripple, keeps 2-8 Hz
     constexpr double kLoudnessS = 0.010;         // short-term loudness proxy (DSP_MATHEMATICS 11.2)
@@ -50,6 +57,8 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     aParam     = std::exp (-(double) kControlInterval / (kParamTauS * fs));
     aGain      = onePoleCoefficient (kGainTauS, fs);
     bypassStep = 1.0 / (kBypassFadeS * fs);
+    aMatchPower = onePoleCoefficient (kMatchTauS, fs);
+    aMatchGain  = onePoleCoefficient (kMatchGainTauS, fs);
     aAutoGain  = onePoleCoefficient (10.0, fs);
     aLift      = onePoleCoefficient (0.8, fs);
 
@@ -156,6 +165,8 @@ void AvdaProcessor::reset() noexcept
         s.vlf.reset(); s.lo.reset(); s.body.reset(); s.sib.reset(); s.hi.reset(); s.sidechainHpf.reset(); s.peakHpf.reset();
         s.kShelfIn.reset(); s.kRlbIn.reset(); s.kShelfOut.reset(); s.kRlbOut.reset();
         s.brightHp1.reset(); s.brightHp2.reset(); s.brightLp.reset();
+        s.keyHpf.reset(); s.keyPeakHpf.reset();
+        s.kShelfProc.reset(); s.kRlbProc.reset(); s.kShelfDry.reset(); s.kRlbDry.reset();
         s.proximityShelf.setParameters (kProximityShelfHz, kProximityShelfQ, 0.0, fs);
         s.proximityShelf.reset();
         s.dRaw.reset(); s.dIn.reset(); s.dSib.reset(); s.dLo.reset();
@@ -221,6 +232,10 @@ void AvdaProcessor::reset() noexcept
     gOut = gOutTarget;
     mixNow = mixTarget;
     bypassMix = target.bypass ? 1.0 : 0.0;
+    deltaMix = target.delta ? 1.0 : 0.0;
+    ePowProc = ePowDry = matchWeight = 0.0;
+    matchGain = matchGainTarget = 1.0;
+    matchWasOn = target.bypassMatch;
     block = {};
 }
 
@@ -377,6 +392,8 @@ void AvdaProcessor::updateFilters (bool force) noexcept
         {
             s.sidechainHpf.setParameters (fHpf, kButterworthQ, fs);
             s.peakHpf.setParameters (fHpf, kButterworthQ, fs);
+            s.keyHpf.setParameters (fHpf, kButterworthQ, fs);
+            s.keyPeakHpf.setParameters (fHpf, kButterworthQ, fs);
         }
         appliedHpfFreq = fHpf;
     }
@@ -394,6 +411,10 @@ void AvdaProcessor::updateFilters (bool force) noexcept
             s.kShelfOut.setParameters (kKShelfHz, kButterworthQ, fs);
             s.kRlbIn.setParameters (kRlbHz, kRlbQ, fs);
             s.kRlbOut.setParameters (kRlbHz, kRlbQ, fs);
+            s.kShelfProc.setParameters (kKShelfHz, kButterworthQ, fs);
+            s.kShelfDry.setParameters (kKShelfHz, kButterworthQ, fs);
+            s.kRlbProc.setParameters (kRlbHz, kRlbQ, fs);
+            s.kRlbDry.setParameters (kRlbHz, kRlbQ, fs);
         }
     }
 }
@@ -459,11 +480,26 @@ void AvdaProcessor::controlTick() noexcept
 }
 
 //==================================================================================================
-void AvdaProcessor::process (float* const* channels, int numChannels, int numSamples, float* telemetry) noexcept
+void AvdaProcessor::process (float* const* channels, int numChannels, int numSamples, float* telemetry,
+                             const float* const* sidechain, int numSidechainChannels) noexcept
 {
     const int C = std::min (numChannels, kMaxChannels);
     if (numSamples <= 0 || C <= 0)
         return;
+    // External side-chain (v0.4): only with a key and only when asked for; otherwise the detectors
+    // keep following the input.
+    const int K = (sidechain != nullptr && target.externalSidechain) ? std::min (numSidechainChannels, kMaxChannels) : 0;
+    const bool matchOn = target.bypassMatch;
+    if (matchOn && ! matchWasOn)
+    {
+        for (auto& s : ch)
+        {
+            s.kShelfProc.reset(); s.kRlbProc.reset(); s.kShelfDry.reset(); s.kRlbDry.reset();
+        }
+        ePowProc = ePowDry = matchWeight = 0.0;
+    }
+    matchWasOn = matchOn;
+    const double deltaTarget = target.delta ? 1.0 : 0.0;
 
     ScopedFlushDenormals noDenormals;
     if (meterResetPending)
@@ -504,6 +540,10 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             bypassMix = std::min (bypassTarget, bypassMix + bypassStep);
         else if (bypassMix > bypassTarget)
             bypassMix = std::max (bypassTarget, bypassMix - bypassStep);
+        if (deltaMix < deltaTarget)
+            deltaMix = std::min (deltaTarget, deltaMix + bypassStep);
+        else if (deltaMix > deltaTarget)
+            deltaMix = std::max (deltaTarget, deltaMix - bypassStep);
 
         //-- 1. band analysis ------------------------------------------------------------------
         // The analysis runs on the undelayed input: with lookahead the sidechain leads the audio
@@ -630,18 +670,37 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             peakFull = std::max (peakFull, std::abs (x[c] - cutSibNow * sib[c] - cutLoNow * dLo[c]));
         }
         pLev *= invC;
+        // External key (v0.4, DSP_MATHEMATICS 17.3): the leveler and the peak detector follow the
+        // side-chain input at its own level, through the same high-pass, without the voice's event
+        // masks and pre-gains. The safety limiter keeps the voice's own peak: it protects the output.
+        double keyPre = gPre, keyPrePower = gPrePower;
+        if (K > 0)
+        {
+            double pKey = 0.0, peakKey = 0.0;
+            for (int c = 0; c < C; ++c)
+            {
+                const double k = sanitise ((double) sidechain[std::min (c, K - 1)][n]);
+                const double kl = ch[(std::size_t) c].keyHpf.process (k).hp;
+                pKey += kl * kl;
+                peakKey = std::max (peakKey, std::abs (ch[(std::size_t) c].keyPeakHpf.process (k).hp));
+            }
+            pLev = pKey * invC;
+            peakMasked = peakKey;
+            keyPre = 0.0;
+            keyPrePower = 1.0;
+        }
 
         //-- 4. leveler, relief, peak engine --------------------------------------------------
         const double T = threshold.current;
         // Freeze reaches the mode's full strength at 50 % Phrase Memory; applied at control rate.
         lastFreeze = sFreeze.current * std::min (1.0, 2.0 * phraseMemory.current) * std::max (pm.active ? 0.0 : 1.0, pm.lowLevel);
-        const double grRaw = leveler.process (pLev * gPrePower, { T, ratioFromSlope (slope.current), knee.current,
-                                                                  sMemoryGate.current * phraseMemory.current });
+        const double grRaw = leveler.process (pLev * keyPrePower, { T, ratioFromSlope (slope.current), knee.current,
+                                                                    sMemoryGate.current * phraseMemory.current });
         const double relief = sRelief.current * articulation.current * cA * std::min (grRaw, sReliefMax.current);
         const double grLev = grRaw - relief;
 
         const double peakThreshold = T + ceiling.current + sAllowance.current * articulation.current * cA;
-        const double grPk = peak.process (amplitudeToDb (peakMasked) + gPre - grLev, peakThreshold,
+        const double grPk = peak.process (amplitudeToDb (peakMasked) + keyPre - grLev, peakThreshold,
                                           ratioFromSlope (sPeakSlope.current), sPeakKnee.current,
                                           amplitudeToDb (peakFull) + gPre - grLev, T + ceiling.current + sSafety.current,
                                           aPeakRelease);
@@ -795,6 +854,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             limited[c] = wPre[c] * gTarget;
         if (tpState != RoomState::Off)
             truePeakLimiter.process (limited, C);
+        double yProc[kMaxChannels] {}, yDry[kMaxChannels] {};
         for (int c = 0; c < C; ++c)
         {
             auto& s = ch[(std::size_t) c];
@@ -805,11 +865,52 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                 y += tpFade * (limited[c] - y);
                 uOut += tpFade * (s.dTp.read (tpLatency) - uOut);
             }
-            double out = y;
+            yProc[c] = y;
+            yDry[c] = uOut;
+        }
+
+        // 7c. Monitoring (v0.4, DSP_MATHEMATICS 17): Match measures the K-weighted loudness of the
+        // processed and of the bypass signal during voice (3 s) and scales the bypass signal to the
+        // processed loudness; Delta outputs the processed signal minus the (matched) bypass signal.
+        // Both are exact identities while off.
+        if (matchOn)
+        {
+            double kp = 0.0, kd = 0.0;
+            for (int c = 0; c < C; ++c)
+            {
+                auto& s = ch[(std::size_t) c];
+                const double yp = s.kRlbProc.process (yProc[c] + (kKShelfGain - 1.0) * s.kShelfProc.process (yProc[c]).hp).hp;
+                const double yd = s.kRlbDry.process (yDry[c] + (kKShelfGain - 1.0) * s.kShelfDry.process (yDry[c]).hp).hp;
+                kp += yp * yp;
+                kd += yd * yd;
+            }
+            if (pm.active && pm.lowLevel < 0.5)
+            {
+                ePowProc = aMatchPower * ePowProc + (1.0 - aMatchPower) * kp * invC;
+                ePowDry  = aMatchPower * ePowDry  + (1.0 - aMatchPower) * kd * invC;
+                matchWeight = aMatchPower * matchWeight + (1.0 - aMatchPower);
+            }
+            if (matchWeight > kMatchMinWeight && ePowDry > 1.0e-12 && ePowProc > 1.0e-12)
+                matchGainTarget = std::clamp (std::sqrt (ePowProc / ePowDry), kMatchMinGain, kMatchMaxGain);
+        }
+        else
+        {
+            matchGainTarget = 1.0;
+        }
+        matchGain = matchGainTarget + aMatchGain * (matchGain - matchGainTarget);
+        if (std::abs (matchGain - matchGainTarget) < 1.0e-9)
+            matchGain = matchGainTarget;
+
+        for (int c = 0; c < C; ++c)
+        {
+            const double bypassSignal = yDry[c] * matchGain;
+            double out = yProc[c];
+            if (deltaMix > 0.0)
+                out -= deltaMix * bypassSignal;
             if (bypassMix >= 1.0)
-                out = uOut;
+                out = bypassSignal;
             else if (bypassMix > 0.0)
-                out += bypassMix * (uOut - out);
+                out += bypassMix * (bypassSignal - out);
             channels[c][n] = (float) out;
             finalFrame[c] = out;
 
@@ -951,6 +1052,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.truePeakMaxDbtp   = (float) outputMeter.truePeakMaxDbtp();
     block.targetGainDb      = (float) loudnessTarget.gainDbValue();
     block.truePeakActive    = tpFade > 0.0;
+    block.matchGainDb       = (float) amplitudeToDb (matchGain);
+    block.sidechainActive   = K > 0;
 }
 
 } // namespace zygote::dsp

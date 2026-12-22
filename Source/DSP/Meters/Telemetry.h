@@ -105,6 +105,9 @@ struct BlockTelemetry
     float targetGainDb      = 0.0f;
     float truePeakGrMax     = 0.0f;   // dB, block maximum of the true-peak limiter's reduction
     bool  truePeakActive    = false;
+    // v0.4
+    float matchGainDb       = 0.0f;   // dB, gain of the loudness-matched bypass signal
+    bool  sidechainActive   = false;  // the detectors are keyed from the side-chain input
 };
 
 } // namespace zygote::dsp

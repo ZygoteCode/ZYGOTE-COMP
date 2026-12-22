@@ -66,6 +66,7 @@ TEST_CASE ("Processor supports mono and stereo, rejects mismatched layouts", "[p
     juce::ScopedJuceInitialiser_GUI juce;
     zygote::ZygoteCompProcessor p;
 
+    // Every layout lists both input buses (main and side-chain), as hosts do.
     juce::AudioProcessor::BusesLayout stereo, mono, mismatched;
     stereo.inputBuses.add (juce::AudioChannelSet::stereo());
     stereo.outputBuses.add (juce::AudioChannelSet::stereo());
@@ -73,10 +74,23 @@ TEST_CASE ("Processor supports mono and stereo, rejects mismatched layouts", "[p
     mono.outputBuses.add (juce::AudioChannelSet::mono());
     mismatched.inputBuses.add (juce::AudioChannelSet::mono());
     mismatched.outputBuses.add (juce::AudioChannelSet::stereo());
+    for (auto* l : { &stereo, &mono, &mismatched })
+        l->inputBuses.add (juce::AudioChannelSet::disabled());
 
     REQUIRE (p.checkBusesLayoutSupported (stereo));
     REQUIRE (p.checkBusesLayoutSupported (mono));
     REQUIRE_FALSE (p.checkBusesLayoutSupported (mismatched));
+
+    // v0.4: optional side-chain bus, off, mono or stereo.
+    for (const auto& key : { juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo() })
+    {
+        auto withKey = mono;
+        withKey.inputBuses.getReference (1) = key;
+        REQUIRE (p.checkBusesLayoutSupported (withKey));
+    }
+    auto surroundKey = stereo;
+    surroundKey.inputBuses.getReference (1) = juce::AudioChannelSet::create5point1();
+    REQUIRE_FALSE (p.checkBusesLayoutSupported (surroundKey));
 }
 
 TEST_CASE ("All parameters exist with stable IDs", "[plugin][parameters]")
@@ -89,9 +103,10 @@ TEST_CASE ("All parameters exist with stable IDs", "[plugin][parameters]")
                              autoGain, character, drive, inputGain, outputGain, mix, bypass,
                              syllable, syllableTarget, syllableMaxBoost, syllableMaxCut, syllableSpeed, syllableSensitivity,
                              syllableContext, syllableTolerance, distance, distanceMaxGain, distanceResponse, distanceGuard,
-                             proximityRestore, lookahead, breath, room, loudnessTarget, truePeak, truePeakCeiling })
+                             proximityRestore, lookahead, breath, room, loudnessTarget, truePeak, truePeakCeiling,
+                             delta, bypassMatch, externalSidechain })
         REQUIRE (p.getValueTreeState().getParameter (pid) != nullptr);
-    REQUIRE (p.getParameters().size() == 44);
+    REQUIRE (p.getParameters().size() == 47);
     REQUIRE (p.getBypassParameter() == p.getValueTreeState().getParameter (bypass));
 }
 
@@ -340,4 +355,242 @@ TEST_CASE ("A distance reference saved by v0.2.0 is migrated", "[plugin][state]"
     CHECK_FALSE (ref->hasAttribute ("tilt"));
     CHECK_FALSE (ref->hasAttribute ("brightness"));
     CHECK_FALSE (ref->hasAttribute ("pitch"));
+}
+
+//==================================================================================================
+// v0.4: monitoring (delta, loudness-matched bypass) and the external side-chain.
+namespace
+{
+double rmsOf (const juce::AudioBuffer<float>& b, int start, int count)
+{
+    double sum = 0.0;
+    for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        for (int i = start; i < start + count; ++i)
+            sum += (double) b.getSample (ch, i) * b.getSample (ch, i);
+    return std::sqrt (sum / ((double) count * b.getNumChannels()));
+}
+} // namespace
+
+TEST_CASE ("Delta outputs the processed signal minus the original", "[plugin][monitoring]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto input = makeVowelLike (2, 48000);
+    juce::AudioBuffer<float> outs[2];
+    for (int run = 0; run < 2; ++run)
+    {
+        zygote::ZygoteCompProcessor p;
+        setParam (p, zygote::params::id::threshold, -30.0f);
+        setParam (p, zygote::params::id::outputGain, 3.0f);
+        setParam (p, zygote::params::id::delta, run == 1 ? 1.0f : 0.0f);
+        p.setPlayConfigDetails (2, 2, 48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+        outs[run] = processInBlocks (p, input, 512);
+    }
+    // The processing is identical (delta only changes the output); the crossfade lasts 20 ms.
+    REQUIRE (rmsOf (outs[0], 2400, 45000) > 0.01);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 2400; i < input.getNumSamples(); ++i)
+            REQUIRE_THAT (outs[1].getSample (ch, i),
+                          Catch::Matchers::WithinAbs (outs[0].getSample (ch, i) - input.getSample (ch, i), 1.0e-6));
+}
+
+TEST_CASE ("Matched bypass plays the original at the loudness of the processed signal", "[plugin][monitoring]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    zygote::ZygoteCompProcessor p;
+    // A pure gain change: amount 0 (no dynamics), +6 dB output gain.
+    setParam (p, zygote::params::id::amount, 0.0f);
+    setParam (p, zygote::params::id::outputGain, 6.0f);
+    setParam (p, zygote::params::id::bypassMatch, 1.0f);
+    p.setPlayConfigDetails (2, 2, 48000.0, 512);
+    p.prepareToPlay (48000.0, 512);
+    const auto input = makeVowelLike (2, 6 * 48000);
+    juce::AudioBuffer<float> first (2, 3 * 48000), second (2, 3 * 48000);
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        first.copyFrom (ch, 0, input, ch, 0, 3 * 48000);
+        second.copyFrom (ch, 0, input, ch, 3 * 48000, 3 * 48000);
+    }
+    processInBlocks (p, first, 512);           // measures while processing
+    setParam (p, zygote::params::id::bypass, 1.0f);
+    const auto out = processInBlocks (p, second, 512);
+    const double ratioDb = 20.0 * std::log10 (rmsOf (out, 48000, 2 * 48000) / rmsOf (second, 48000, 2 * 48000));
+    REQUIRE_THAT (ratioDb, Catch::Matchers::WithinAbs (6.0, 0.3));
+
+    // Off again: the gain returns to unity (0.1 s time constant) and the bypass is exact again.
+    setParam (p, zygote::params::id::bypassMatch, 0.0f);
+    const auto exact = processInBlocks (p, second, 512);
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 120000; i < second.getNumSamples(); ++i)
+            REQUIRE (exact.getSample (ch, i) == second.getSample (ch, i));
+}
+
+TEST_CASE ("The external key drives the leveler only when asked for", "[plugin][sidechain]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::AudioProcessor::BusesLayout layout;
+    layout.inputBuses.add (juce::AudioChannelSet::stereo());
+    layout.inputBuses.add (juce::AudioChannelSet::stereo());
+    layout.outputBuses.add (juce::AudioChannelSet::stereo());
+
+    const auto voice = makeVowelLike (2, 3 * 48000);
+    auto render = [&] (bool external, float keyGain) {
+        zygote::ZygoteCompProcessor p;
+        REQUIRE (p.setBusesLayout (layout));
+        setParam (p, zygote::params::id::threshold, -30.0f);
+        setParam (p, zygote::params::id::externalSidechain, external ? 1.0f : 0.0f);
+        p.prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> io (4, voice.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            io.copyFrom (ch, 0, voice, ch, 0, voice.getNumSamples());
+            io.copyFrom (ch + 2, 0, voice, ch, 0, voice.getNumSamples());
+            io.applyGain (ch + 2, 0, voice.getNumSamples(), keyGain);
+        }
+        juce::MidiBuffer midi;
+        for (int offset = 0; offset < io.getNumSamples(); offset += 512)
+        {
+            const int n = juce::jmin (512, io.getNumSamples() - offset);
+            juce::AudioBuffer<float> view (io.getArrayOfWritePointers(), 4, offset, n);
+            p.processBlock (view, midi);
+        }
+        juce::AudioBuffer<float> out (2, io.getNumSamples());
+        for (int ch = 0; ch < 2; ++ch)
+            out.copyFrom (ch, 0, io, ch, 0, io.getNumSamples());
+        return out;
+    };
+    const auto internal = render (false, 1.0f);
+    const auto internalIgnoringKey = render (false, 4.0f);
+    const auto loudKey = render (true, 4.0f);   // key 12 dB louder than the voice
+    const auto silentKey = render (true, 0.0f); // key without signal: no downward leveling
+    // Switched off, the key is ignored exactly.
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < voice.getNumSamples(); ++i)
+            REQUIRE (internalIgnoringKey.getSample (ch, i) == internal.getSample (ch, i));
+    const int s = 48000, n = 2 * 48000;
+    REQUIRE (rmsOf (loudKey, s, n) < rmsOf (internal, s, n) * 0.7);
+    REQUIRE (rmsOf (silentKey, s, n) > rmsOf (internal, s, n) * 1.2);
+}
+
+//==================================================================================================
+// v0.4: undo / redo and A/B compare.
+namespace
+{
+void gesture (zygote::ZygoteCompProcessor& p, const char* id, float value)
+{
+    auto* param = p.getValueTreeState().getParameter (id);
+    REQUIRE (param != nullptr);
+    param->beginChangeGesture();
+    param->setValueNotifyingHost (param->convertTo0to1 (value));
+    param->endChangeGesture();
+}
+
+float valueOf (zygote::ZygoteCompProcessor& p, const char* id)
+{
+    return p.getValueTreeState().getRawParameterValue (id)->load();
+}
+} // namespace
+
+TEST_CASE ("Undo and redo restore the user's edits, one step per action", "[plugin][history]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    zygote::ZygoteCompProcessor p;
+    auto& h = p.getEditHistory();
+    using namespace zygote::params::id;
+    const float t0 = valueOf (p, threshold);
+    REQUIRE_FALSE (h.canUndo());
+
+    gesture (p, threshold, -31.0f);
+    gesture (p, ratio, 6.0f);
+    REQUIRE (h.getNumUndoSteps() == 2);
+
+    // Automation (no gesture) and the monitoring switches are not steps.
+    setParam (p, knee, 9.0f);
+    gesture (p, bypass, 1.0f);
+    gesture (p, delta, 1.0f);
+    REQUIRE (h.getNumUndoSteps() == 2);
+
+    // A compound action is one step, whatever it changes.
+    h.beginAction();
+    setParam (p, attack, 25.0f);
+    setParam (p, release, 300.0f);
+    gesture (p, mix, 0.8f);
+    h.endAction();
+    REQUIRE (h.getNumUndoSteps() == 3);
+
+    // Ignored scope (the AUTO adaptation).
+    {
+        const zygote::EditHistory::ScopedIgnore ignore (&h);
+        gesture (p, lift, 4.0f);
+    }
+    REQUIRE (h.getNumUndoSteps() == 3);
+
+    REQUIRE (h.undo());
+    REQUIRE_THAT (valueOf (p, attack), Catch::Matchers::WithinAbs (p.getValueTreeState().getParameter (attack)->convertFrom0to1 (p.getValueTreeState().getParameter (attack)->getDefaultValue()), 1.0e-3));
+    REQUIRE_THAT (valueOf (p, mix), Catch::Matchers::WithinAbs (1.0, 1.0e-3));
+    REQUIRE (h.undo());
+    REQUIRE (h.undo());
+    REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (t0, 1.0e-3));
+    REQUIRE_FALSE (h.canUndo());
+    // Parameters no step touched stay as they are.
+    REQUIRE_THAT (valueOf (p, knee), Catch::Matchers::WithinAbs (9.0, 1.0e-3));
+    REQUIRE (valueOf (p, bypass) > 0.5f);
+
+    REQUIRE (h.redo());
+    REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-31.0, 1.0e-3));
+    REQUIRE (h.redo());
+    REQUIRE (h.redo());
+    REQUIRE_THAT (valueOf (p, release), Catch::Matchers::WithinAbs (300.0, 1.0e-3));
+    REQUIRE_FALSE (h.canRedo());
+
+    // A new edit after an undo drops the redo branch.
+    REQUIRE (h.undo());
+    gesture (p, ratio, 2.0f);
+    REQUIRE_FALSE (h.canRedo());
+}
+
+TEST_CASE ("A/B compare keeps two settings and leaves the session settings alone", "[plugin][history]")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    using namespace zygote::params::id;
+    juce::MemoryBlock saved;
+    {
+        zygote::ZygoteCompProcessor p;
+        auto& h = p.getEditHistory();
+        gesture (p, threshold, -20.0f);
+        REQUIRE (h.getActiveSlot() == 0);
+        h.selectSlot (1); // B starts as a copy of A
+        REQUIRE (h.getActiveSlot() == 1);
+        REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-20.0, 1.0e-3));
+        gesture (p, threshold, -36.0f);
+        gesture (p, lookahead, 3.0f); // shared: not part of a slot
+        h.selectSlot (0);
+        REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-20.0, 1.0e-3));
+        REQUIRE_THAT (valueOf (p, lookahead), Catch::Matchers::WithinAbs (3.0, 1.0e-3));
+        h.selectSlot (1);
+        REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-36.0, 1.0e-3));
+
+        // A switch is one undoable step.
+        REQUIRE (h.undo());
+        REQUIRE (h.getActiveSlot() == 0);
+        REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-20.0, 1.0e-3));
+        REQUIRE (h.redo());
+        REQUIRE (h.getActiveSlot() == 1);
+        REQUIRE_THAT (valueOf (p, threshold), Catch::Matchers::WithinAbs (-36.0, 1.0e-3));
+
+        p.getStateInformation (saved);
+    }
+    // Both slots are part of the session.
+    zygote::ZygoteCompProcessor q;
+    gesture (q, ratio, 8.0f);
+    q.setStateInformation (saved.getData(), (int) saved.getSize());
+    auto& h = q.getEditHistory();
+    REQUIRE_FALSE (h.canUndo()); // the steps belonged to the other state
+    REQUIRE (h.getActiveSlot() == 1);
+    REQUIRE_THAT (valueOf (q, threshold), Catch::Matchers::WithinAbs (-36.0, 1.0e-3));
+    h.selectSlot (0);
+    REQUIRE_THAT (valueOf (q, threshold), Catch::Matchers::WithinAbs (-20.0, 1.0e-3));
+    h.copyToOtherSlot();
+    h.selectSlot (1);
+    REQUIRE_THAT (valueOf (q, threshold), Catch::Matchers::WithinAbs (-20.0, 1.0e-3));
 }

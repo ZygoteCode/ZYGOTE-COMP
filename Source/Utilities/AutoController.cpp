@@ -53,6 +53,8 @@ void AutoController::computeRecommendation()
 void AutoController::update()
 {
     computeRecommendation();
+    // The continuous adaptation is not an edit of the user's: undo / redo do not record it.
+    const EditHistory::ScopedIgnore notAnEdit (&processor.getEditHistory());
     if (isEnabled() && last.confidence >= 0.5)
         apply (false);
 }

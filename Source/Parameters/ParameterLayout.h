@@ -56,21 +56,30 @@ namespace id
     inline constexpr const char* loudnessTarget      = "loudnessTarget";
     inline constexpr const char* truePeak            = "truePeak";
     inline constexpr const char* truePeakCeiling     = "truePeakCeiling";
+    // v0.4: monitoring (difference listening, loudness-matched bypass) and the external side-chain
+    inline constexpr const char* delta               = "delta";
+    inline constexpr const char* bypassMatch         = "bypassMatch";
+    inline constexpr const char* externalSidechain   = "externalSidechain";
 } // namespace id
 
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
     2 (v0.2.0): adds the H / I / lookahead parameters and the learned distance reference.
-    3 (v0.3.0): adds breath, room, loudness target, true peak and true-peak ceiling. */
-inline constexpr int kStateVersion = 3;
+    3 (v0.3.0): adds breath, room, loudness target, true peak and true-peak ceiling.
+    4 (v0.4.0): adds delta, bypass match, external side-chain and the A/B compare slots. */
+inline constexpr int kStateVersion = 4;
 
 /** Lookahead choices (index -> milliseconds). Index 0 = Off (zero latency). */
 inline constexpr float kLookaheadMs[] = { 0.0f, 5.0f, 10.0f, 20.0f, 30.0f, 40.0f };
 inline constexpr int kNumLookaheadChoices = (int) std::size (kLookaheadMs);
 
-/** True for parameters that presets neither store nor apply: bypass, and the lookahead and the
-    true-peak switch, which set the plugin latency (engineering choices for the session, not part
-    of a sound). */
+/** True for parameters that presets neither store nor apply: bypass and the monitoring switches
+    (delta, bypass match), the external side-chain (routing), and the lookahead and the true-peak
+    switch, which set the plugin latency (engineering choices for the session, not part of a
+    sound). A/B compare leaves the same parameters alone. */
 bool isExcludedFromPresets (const juce::String& parameterId);
+
+/** True for the monitoring switches (bypass, delta, bypass match): undo and A/B leave them alone. */
+bool isMonitoringParameter (const juce::String& parameterId);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -126,6 +135,9 @@ private:
     std::atomic<float>* loudnessTarget {};
     std::atomic<float>* truePeak {};
     std::atomic<float>* truePeakCeiling {};
+    std::atomic<float>* delta {};
+    std::atomic<float>* bypassMatch {};
+    std::atomic<float>* externalSidechain {};
 };
 
 /** Writes the user-parameter values suggested by a mode (AvdaParameters) into the state, as

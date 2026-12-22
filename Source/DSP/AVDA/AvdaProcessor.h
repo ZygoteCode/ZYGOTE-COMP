@@ -47,8 +47,11 @@ public:
     [[nodiscard]] const AvdaParameters& getParameters() const noexcept { return target; }
 
     /** In-place processing of numChannels (1 or 2) channels. If telemetry is not null it must
-        hold numSamples * kTelNumColumns floats and receives one row per sample. */
-    void process (float* const* channels, int numChannels, int numSamples, float* telemetry = nullptr) noexcept;
+        hold numSamples * kTelNumColumns floats and receives one row per sample. An optional
+        side-chain (1 or 2 channels, numSamples each) keys the leveler and peak detectors when
+        the parameters ask for an external side-chain; without one they keep the input. */
+    void process (float* const* channels, int numChannels, int numSamples, float* telemetry = nullptr,
+                  const float* const* sidechain = nullptr, int numSidechainChannels = 0) noexcept;
 
     [[nodiscard]] const BlockTelemetry& getBlockTelemetry() const noexcept { return block; }
     [[nodiscard]] const PlosiveDetector& getPlosiveDetector() const noexcept { return plosiveDetector; }
@@ -96,6 +99,8 @@ private:
     {
         Svf vlf, lo, body, sib, hi, sidechainHpf, peakHpf;
         Svf brightHp1, brightHp2, brightLp; // 3-8 kHz band of the distance engine's tilt
+        Svf keyHpf, keyPeakHpf;             // detector filters of the external side-chain
+        Svf kShelfProc, kRlbProc, kShelfDry, kRlbDry; // K-weighting of the processed and bypass signals (Match)
         Svf kShelfIn, kRlbIn, kShelfOut, kRlbOut;
         LowShelf proximityShelf;
         // Lookahead: the audio path reads delayed copies of the analysed signals.
@@ -207,6 +212,13 @@ private:
     int tpLatency = 0, tpWarmup = 0;
     double tpFade = 0.0;
     bool meterResetPending = false;
+
+    // Monitoring (v0.4). Match: K-weighted power of the processed and of the bypass signal during
+    // voice (3 s), the bypass signal scaled to the processed loudness. Delta: crossfade (20 ms)
+    // from the processed signal to processed minus bypass.
+    double ePowProc = 0.0, ePowDry = 0.0, matchWeight = 0.0, aMatchPower = 0.0, aMatchGain = 0.0;
+    double matchGain = 1.0, matchGainTarget = 1.0, deltaMix = 0.0;
+    bool matchWasOn = false;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;

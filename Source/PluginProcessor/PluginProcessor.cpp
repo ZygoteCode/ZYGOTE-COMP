@@ -7,12 +7,18 @@ namespace zygote
 ZygoteCompProcessor::ZygoteCompProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       state (*this, nullptr, "ZYGOTE_COMP_STATE", params::createParameterLayout()),
+      history (*this, [] (const juce::String& pid) { return params::isMonitoringParameter (pid); },
+               [] (const juce::String& pid) { return params::isExcludedFromPresets (pid); }),
       reader (state)
 {
     bypassParameter = dynamic_cast<juce::AudioParameterBool*> (state.getParameter (params::id::bypass));
     jassert (bypassParameter != nullptr);
+    // Undo, redo and A/B carry the preset name with the values.
+    history.getContext = [this] { return getPresetManager().getCurrentName(); };
+    history.setContext = [this] (const juce::String& name) { getPresetManager().setCurrentName (name); };
     avda.setParameters (reader.read());
     startTimerHz (10);
 }
@@ -45,8 +51,16 @@ bool ZygoteCompProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 
     if (in != out)
         return false;
+    if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo())
+        return false;
 
-    return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
+    // Optional external side-chain (v0.4): off, mono or stereo.
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto& key = layouts.getChannelSet (true, 1);
+        return key.isDisabled() || key == juce::AudioChannelSet::mono() || key == juce::AudioChannelSet::stereo();
+    }
+    return true;
 }
 
 void ZygoteCompProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
@@ -63,10 +77,23 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
 
-    const int numIn = getTotalNumInputChannels();
+    const int numIn = getMainBusNumInputChannels();
     const int numSamples = buffer.getNumSamples();
-    for (int c = numIn; c < getTotalNumOutputChannels(); ++c)
+    for (int c = numIn; c < getMainBusNumOutputChannels(); ++c)
         buffer.clear (c, 0, numSamples);
+
+    // External side-chain: the second input bus, when the host enables it.
+    const float* key[dsp::AvdaProcessor::kMaxChannels] {};
+    int numKey = 0;
+    if (getBusCount (true) > 1)
+        if (auto* bus = getBus (true, 1); bus != nullptr && bus->isEnabled())
+        {
+            const int first = bus->getChannelIndexInProcessBlockBuffer (0);
+            numKey = juce::jmin (bus->getNumberOfChannels(), dsp::AvdaProcessor::kMaxChannels, buffer.getNumChannels() - first);
+            for (int c = 0; c < numKey; ++c)
+                key[c] = buffer.getReadPointer (first + c);
+        }
+    meters.sidechainConnected.store (numKey > 0, std::memory_order_relaxed);
 
     if (statsResetRequested.exchange (false, std::memory_order_acq_rel))
         avda.resetVoiceStatistics(); // plain struct reset: no allocation, no lock
@@ -75,7 +102,8 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     handleDistanceCommand();
 
     avda.setParameters (reader.read());
-    avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), numSamples);
+    avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), numSamples, nullptr,
+                  numKey > 0 ? key : nullptr, numKey);
     publishMeters();
 }
 
@@ -84,8 +112,8 @@ void ZygoteCompProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer
     // Hosts use the bypass parameter (getBypassParameter()); if one calls this anyway, the DSP
     // still runs in bypass so that the reported latency (lookahead) stays valid: its bypass path
     // is the input delayed by exactly that latency.
-    const int numIn = getTotalNumInputChannels();
-    for (int c = numIn; c < getTotalNumOutputChannels(); ++c)
+    const int numIn = getMainBusNumInputChannels();
+    for (int c = numIn; c < getMainBusNumOutputChannels(); ++c)
         buffer.clear (c, 0, buffer.getNumSamples());
     auto p = reader.read();
     p.bypass = true;
@@ -178,7 +206,9 @@ void ZygoteCompProcessor::publishMeters() noexcept
     meters.floorDb.store (t.floorDb, relaxed);
     meters.phraseLevelDb.store (t.phraseLevelDb, relaxed);
     meters.autoGainDb.store (t.autoGainDb, relaxed);
-    meters.numChannels.store (juce::jmin (2, getTotalNumInputChannels()), relaxed);
+    meters.numChannels.store (juce::jmin (2, getMainBusNumInputChannels()), relaxed);
+    meters.matchGainDb.store (t.matchGainDb, relaxed);
+    meters.sidechainActive.store (t.sidechainActive, relaxed);
 }
 
 juce::AudioProcessorParameter* ZygoteCompProcessor::getBypassParameter() const
@@ -204,6 +234,9 @@ void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto tree = state.copyState();
     tree.setProperty ("stateVersion", params::kStateVersion, nullptr);
     tree.removeChild (tree.getChildWithName (kDistanceReferenceType), nullptr);
+    tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
+    // A/B compare (v0.4): the active slot and the stored one.
+    tree.appendChild (history.saveCompareState(), nullptr);
 
     // A learned distance reference is part of the session (a restore may still be pending if no
     // audio has run since the session was loaded).
@@ -240,6 +273,8 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
     auto tree = juce::ValueTree::fromXml (*xml);
     const auto ref = tree.getChildWithName (kDistanceReferenceType);
     tree.removeChild (ref, nullptr);
+    const auto compare = tree.getChildWithName (EditHistory::kCompareType);
+    tree.removeChild (compare, nullptr);
 
     juce::StringArray present;
     for (const auto& child : tree)
@@ -253,6 +288,9 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (p))
             if (! present.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
+
+    // A/B compare and the undo steps belong to the state just loaded.
+    history.restoreCompareState (compare);
 
     if (ref.isValid())
     {

@@ -22,6 +22,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    /** Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo. */
+    bool keyPressed (const juce::KeyPress&) override;
 
     /** Pulls the latest meter values from the processor (called by the 50 Hz timer; public so
         that the offline UI snapshot tool can drive it deterministically). */
@@ -45,6 +47,7 @@ private:
     void layoutSyllablePage (juce::Rectangle<int> area);
     void layoutDistancePage (juce::Rectangle<int> area);
     void layoutDeliveryPage (juce::Rectangle<int> area);
+    void refreshHistoryControls();
 
     ZygoteCompProcessor& processor;
     ui::ZygoteLookAndFeel lookAndFeel;
@@ -98,6 +101,12 @@ private:
     Page page = Page::Dynamics;
 
     juce::Rectangle<int> headerArea;
+
+    // v0.4: undo / redo, A/B compare, monitoring (difference, loudness-matched bypass), external key.
+    juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, slotAButton { "A" }, slotBButton { "B" }, copySlotButton { "A>B" };
+    ui::Toggle delta, bypassMatch, externalKey;
+    int historySeen = -1;
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteCompEditor)
 };

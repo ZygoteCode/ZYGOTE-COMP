@@ -54,6 +54,9 @@ public:
     void toggleFavourite (int index);
     [[nodiscard]] bool isFavourite (int index) const;
 
+    /** Sets the name shown as the current preset (undo / redo and A/B restore it with the values). */
+    void setCurrentName (const juce::String& name);
+
     /** Serialises the current parameter values as preset JSON. */
     [[nodiscard]] juce::String captureCurrent (const juce::String& name, const juce::String& category,
                                                const juce::String& description) const;
@@ -71,7 +74,6 @@ private:
     void loadFactoryPresets();
     void loadFavourites();
     void saveFavourites() const;
-    void setCurrentName (const juce::String& name);
 
     juce::AudioProcessorValueTreeState& state;
     std::vector<PresetInfo> factory, presets;

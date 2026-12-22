@@ -77,9 +77,13 @@ ModeSelector::ModeSelector (juce::AudioProcessorValueTreeState& s, const char* p
 
 void ModeSelector::select (int index, bool load)
 {
+    if (onEditBegin)
+        onEditBegin();
     attachment->setValueAsCompleteGesture ((float) index);
     if (load && loadRecommended)
         loadRecommended (index);
+    if (onEditEnd)
+        onEditEnd();
 }
 
 void ModeSelector::refresh (int index)
