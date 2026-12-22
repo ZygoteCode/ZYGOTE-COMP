@@ -470,3 +470,17 @@ cella ottica ancora in assestamento contava come distorsione, e la stessa build 
 seconda di quando le impostazioni arrivavano al plug-in. Ora 6 s di tono, misurati negli ultimi 2 s: ZYGOTE −141 dB,
 due prodotti −148 dB (più puliti), gli altri −50…−89 dB. README e changelog dicevano "la distorsione più bassa":
 corretto prima della release.
+
+## 2026-12-22 · dopo la 0.4.0 · CPU
+
+`zygote_perf` misura ora anche i cicli di CPU del thread per campione stereo (QueryThreadCycleTime: non cambiano
+con il carico degli altri programmi) e accetta `--defaults` (modo Studio come parte una nuova istanza). Profilo a
+conteggio di cicli con le impostazioni di serie: nessun punto caldo singolo (bande e inviluppi 23 %, sidechain e
+leveler 15 %, rivelatori 7 %, consegna 6,5 %, misuratore d'uscita 6 %, respiri 6,4 % anche con Breath a 0, …).
+Tre risparmi che non possono cambiare alcun risultato:
+- misuratore true peak: l'interpolazione è saltata quando nemmeno il valore più alto che la finestra può
+  interpolare (norma L1 dei coefficienti × massimo della finestra, con margine 1e-9) supera il massimo già letto;
+- Breath a 0 e rilasciato: il motore non gira (riparte da capo quando lo si alza);
+- Loudness Target spento e a 0 dB: la sua misura non gira (la finestra riparte quando lo si accende).
+Risultato: 3550 → 2980 cicli per campione stereo a 48 kHz (−16 %), uscita identica bit per bit alla 0.4.0 su 12
+combinazioni (3 materiali × 4 impostazioni, comprese tutte le funzioni accese).

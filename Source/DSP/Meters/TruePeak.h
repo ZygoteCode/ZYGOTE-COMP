@@ -133,6 +133,20 @@ public:
         }
     }
 
+    /** Largest sum of |c_p[i]| over the phases: |interpolated value| <= l1Norm() * max |history|. */
+    [[nodiscard]] double l1Norm() const noexcept
+    {
+        double worst = 1.0; // phase 0 is the sample itself
+        for (int p = 1; p < factorL; ++p)
+        {
+            double s = 0.0;
+            for (const double c : coefficients[(std::size_t) p])
+                s += std::abs (c);
+            worst = std::max (worst, s);
+        }
+        return worst;
+    }
+
     /** Coefficient c_p[i] (phase p, tap i, oldest sample first); phase 0 is the identity. */
     [[nodiscard]] double coefficient (int phase, int tap) const noexcept
     {
@@ -153,6 +167,7 @@ public:
     void prepare (int oversamplingFactor) noexcept
     {
         interpolator.prepare (oversamplingFactor);
+        bound = interpolator.l1Norm() * (1.0 + 1.0e-9); // margin far above the rounding of 16 products
         reset();
     }
 
@@ -160,11 +175,27 @@ public:
     {
         history.reset();
         peak = 0.0;
+        recent.fill (0.0);
+        recentMax = 0.0;
+        recentWrite = 0;
     }
 
     void push (double x) noexcept
     {
         history.push (x);
+        // Running maximum of |x| over the interpolator's window (recomputed only when the largest value
+        // leaves it). When even the largest value the window could interpolate to cannot exceed the
+        // maximum read so far, the interpolation is skipped: the reading is exactly the same (v0.4.1).
+        const double a = std::abs (x);
+        const double leaving = recent[(std::size_t) recentWrite];
+        recent[(std::size_t) recentWrite] = a;
+        recentWrite = (recentWrite + 1) % TruePeakInterpolator::kTaps;
+        if (a >= recentMax)
+            recentMax = a;
+        else if (leaving >= recentMax)
+            recentMax = *std::max_element (recent.begin(), recent.end());
+        if (bound * recentMax <= peak)
+            return;
         std::array<double, TruePeakInterpolator::kMaxFactor> points {};
         interpolator.interpolate (history.window(), points.data());
         for (int p = 0; p < interpolator.factor(); ++p)
@@ -177,7 +208,10 @@ public:
 private:
     TruePeakInterpolator interpolator;
     SampleHistory<TruePeakInterpolator::kTaps> history;
-    double peak = 0.0;
+    double peak = 0.0, bound = 2.0;
+    std::array<double, TruePeakInterpolator::kTaps> recent {};
+    double recentMax = 0.0;
+    int recentWrite = 0;
 };
 
 } // namespace zygote::dsp

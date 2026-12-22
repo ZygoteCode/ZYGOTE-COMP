@@ -166,12 +166,25 @@ public:
         pre.reset();
         resetLoop();
         gainDb = 0.0;
+        idle = false;
     }
 
     /** One sample frame of the signal before the gain; returns the gain to apply (dB).
         targetLufs: NaN = off (the gain returns to 0 dB). active: the voice is active. */
     double process (const double* frame, int numChannels, double targetLufs, bool active) noexcept
     {
+        // Off and at 0 dB: nothing to measure for (v0.4.1). The window starts afresh when the target is
+        // switched on; while it stays off, or on from the start, the result is exactly as before.
+        if (! std::isfinite (targetLufs) && gainDb == 0.0)
+        {
+            idle = true;
+            return 0.0;
+        }
+        if (idle)
+        {
+            pre.reset();
+            idle = false;
+        }
         pre.push (frame, numChannels);
         const double loudness = pre.lufs();
         const bool on = std::isfinite (targetLufs);
@@ -217,6 +230,7 @@ private:
     SlidingGatedLoudness pre, limiterIn, limiterOut;
     double limiterLossDb = 0.0;
     double gainDb = 0.0;
+    bool idle = false;
 };
 
 } // namespace zygote::dsp

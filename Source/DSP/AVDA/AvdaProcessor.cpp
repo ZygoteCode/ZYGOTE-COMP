@@ -191,6 +191,7 @@ void AvdaProcessor::reset() noexcept
     pitchTracker.reset();
     formantTracker.reset();
     breathEngine.reset();
+    breathIdle = false;
     roomEngine.reset();
     roomT60.reset();
     roomState = RoomState::Off;
@@ -632,9 +633,23 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
 
         //-- 2c. breath control (DSP_MATHEMATICS 14): an attenuation applied after the leveler,
         // which holds its gain in low-level passages anyway.
-        const double breathDemandDb = breathEngine.process ({ distanceEngine.hasSlowLevel(), lSt, distanceEngine.slowLevelDb(), pm.floorDb,
-                                                              pitchTracker.periodicity(), lBody, lHiF, cP },
-                                                            target.breathDb);
+        // Off and released: nothing to compute (v0.4.1); the engine starts afresh when Breath is turned up.
+        double breathDemandDb = 0.0;
+        if (target.breathDb > 0.0 || breathEngine.demandDb() != 0.0)
+        {
+            if (breathIdle)
+            {
+                breathEngine.reset();
+                breathIdle = false;
+            }
+            breathDemandDb = breathEngine.process ({ distanceEngine.hasSlowLevel(), lSt, distanceEngine.slowLevelDb(), pm.floorDb,
+                                                     pitchTracker.periodicity(), lBody, lHiF, cP },
+                                                   target.breathDb);
+        }
+        else
+        {
+            breathIdle = true;
+        }
         const double gPrePower = dbToPower (gPre);
         if (syllableEngine.syllableFinished())
             ++syllablesFinished;
