@@ -484,3 +484,13 @@ Tre risparmi che non possono cambiare alcun risultato:
 - Loudness Target spento e a 0 dB: la sua misura non gira (la finestra riparte quando lo si accende).
 Risultato: 3550 → 2980 cicli per campione stereo a 48 kHz (−16 %), uscita identica bit per bit alla 0.4.0 su 12
 combinazioni (3 materiali × 4 impostazioni, comprese tutte le funzioni accese).
+
+## 2026-12-26 · Studio: dove l'intelligenza artificiale ha senso
+
+Solo carta, su richiesta del proprietario: [NEURAL_STUDY.md](NEURAL_STUDY.md). Nessuna riga del plug-in è cambiata, nessuna rete scritta o addestrata.
+- **Esito**: un posto solo cambia il plug-in, separare ciò che ha fatto il microfono da ciò che ha fatto la voce, stimando il livello della voce dal timbro. Poi READ TAKE (la
+  stessa matematica avanti e indietro), la rete di de-reverb che ZYGOTE REPAIR ha già, un assistente che prova le impostazioni sul motore vero. Compressione, threshold e ratio,
+  limiter, loudness, latenza e CPU: nessun motivo per una rete.
+- **Misura provvisoria** (cinque parlanti di AVID, motore di oggi, Distance 100 %, Effort Guard 75 %, modo Studio): chi legge piano per scelta (−7,8 dB) viene rialzato dell'84 % in mediana,
+  52 % in media: tre persone su cinque quasi per intero, due per niente. Il parlato di M12 aveva solo sforzo simulato (0–5 %), troppo gentile. La misura sulle 50 persone è stata fermata
+  (sul computer era in corso un training) ed è il primo passo del piano. Finché non c'è, i numeri dello sforzo *parlato* in README e M12 valgono solo per la simulazione.

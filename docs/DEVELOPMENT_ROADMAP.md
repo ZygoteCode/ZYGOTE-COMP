@@ -141,6 +141,9 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
    automatico non li sostituisce.
 5. **Pubblicare i nomi dei prodotti nel confronto M13**: oggi i risultati con i nomi restano in
    `Analysis/Reports/private/` (fuori da git); README e note di rilascio li citano senza nomi.
+6. **Intelligenza artificiale** ([NEURAL_STUDY.md](NEURAL_STUDY.md), §11): la direzione *Microfono e Voce*; la promessa pubblica
+   «nessuna rete neurale»; la rete di de-reverb di ZYGOTE REPAIR dentro *Room* oppure no; cinque minuti della propria voce a
+   distanze note. Ogni training parte solo su un ordine esplicito.
 
 ## v0.4.0 — confronto con i prodotti veri e punti 7–20 (2026-12-22)
 | Punto | Stato |
@@ -158,3 +161,19 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
 | 16 CPU / AVX2 | AVX2 misurato (1–3 %), non adottato; CPU resta il punto più debole nel confronto |
 | 17 Side-chain esterno | fatto |
 | 18–20 Annulla/ripeti, A/B, delta e bypass pareggiato | fatti |
+
+## Proposta per la prossima versione (studio del 2026-12-26, da decidere)
+Dettagli, formule, rischi e soglie in [NEURAL_STUDY.md](NEURAL_STUDY.md). Nessun passo parte da solo.
+
+| Passo | Lavoro | Stato |
+|---|---|---|
+| 0 | Studio sulla carta | fatto |
+| 1 | Quattro misure senza reti: motore di oggi sulle 50 persone di AVID (sforzo vero nel parlato), quanto livello spiega il timbro, tetto del filtro esatto, rete di REPAIR nella prova della stanza | in attesa del proprietario |
+| 2 | Filtro esatto (dal vivo e avanti-indietro, *READ TAKE*) e modello lineare in forma chiusa, contro il motore di oggi | – |
+| 3 | Le sedici prove che precedono ogni training | – |
+| 4 | Rete pilota e ascolto | – |
+| 5 | Training ufficiale | solo su ordine |
+| 6 | Motore C++, esame, preset, manuale, release | – |
+
+Da fare comunque, senza reti: modello della coda valido anche vicino al microfono (Habets), indizio della coda a fine frase per la
+distanza, CPU con analisi a passo più lento.
