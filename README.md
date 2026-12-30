@@ -9,7 +9,7 @@ takes part of the room away again), lowers **breaths**, and delivers to a **loud
 
 ![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.4.png)
 
-> **Status: v0.4.0.** The engine is verified by 142 automated tests, by measurements on labelled
+> **Status: v0.4.1** (the sound of 0.4.0, bit for bit, with 16 % less CPU in the default settings). The engine is verified by 142 automated tests, by measurements on labelled
 > synthetic vocal material (synthetic voice, first-order room and microphone model) and, for distance
 > compensation, on real voices (20 singers, amateur songs, 20 speakers). Since 0.4 it is also **measured
 > against the commercial plug-ins installed on the development machine** (seven vocal compressors, two
@@ -64,8 +64,8 @@ machine-learning dependency.
   of a voice that moved away, while changes of vocal effort — recognised by the darker timbre of a
   softer voice, vowel by vowel — are largely left alone. Since 0.3.1 it also follows the melody, so the
   low, naturally softer notes of a song are not mistaken for a distant voice. On real voices it recovers
-  70–86 % of a level drop in trained singing and 84 % in speech (0.4.0), and undoes 0–8 % of a real change of
-  effort. *LEARN CLOSE* fixes the reference.
+  70–86 % of a level drop in trained singing and 84 % in speech, and undoes 0–8 % of a real change of
+  effort in singing (speech: see *Known limitations*). *LEARN CLOSE* fixes the reference.
 - **Room reduction** (new in 0.3): lowers the late reverberation of a distant voice with a
   statistical model and a blind reverberation-time estimate, inside the lookahead (no extra latency).
 - **Breath control** (new in 0.3): lowers audible breaths by up to 20 dB, leaving vowels and
@@ -194,7 +194,7 @@ the full report stays on the measuring machine. No listening tests: these are me
 | Breaths / pauses raised by the release (dB, lower is better) | **3.8 / 4.1** | 4.7–6.7 / 4.9–7.9 |
 | THD+N at −18 dBFS (settled tone) | −141 dB | −148 dB (two products, **cleaner**), −50 to −89 dB (five) |
 | Syllable spread after compression (dB, lower is better) | 1.62 | **1.49**–1.58 |
-| CPU in the same run | **the highest** | several times lower |
+| CPU in the same run (0.4.0; 0.4.1 needs 16 % less, the comparison was not repeated) | **the highest** | lower, most of them several times |
 | Real changes of vocal effort undone by distance/level riding (lower is better) | **7–41 %** | 60–83 % (compressors and two riders) |
 | Level drops recovered (real voices) | **69–87 %** | 52–78 % |
 | Breath reduction at equal depth: side effects on vowels, consonants, sibilants | within 0.1 dB, **zero latency** | best dedicated tool equal, 200 ms latency; an AI tool did not detect the synthetic breaths |
@@ -333,7 +333,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.4.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.4.1-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -455,7 +455,7 @@ bit-for-bit reproducibility).
 | Channels | mono → mono, stereo → stereo (linked gain); optional mono or stereo side-chain input (EXT KEY) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
 | Parameters | 47 (state version 4; older sessions are migrated) |
-| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); 0.4.0 the same within the noise of interleaved runs ([PERF_v0.4.0](Analysis/Reports/PERF_v0.4.0.md)); room reduction and true peak cost only while on |
+| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); 0.4.0 the same within the noise of interleaved runs ([PERF_v0.4.0](Analysis/Reports/PERF_v0.4.0.md)); 0.4.1 with the default settings −16 % (3550 → 2980 processor cycles per stereo sample at 48 kHz); room reduction and true peak cost only while on |
 | Loudness | ITU-R BS.1770-4 / EBU R128 meter (EBU Tech 3341 / 3342 cases pass), targets −23 / −19 / −16 / −14 LUFS, true-peak ceiling −9…0 dBTP |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 
@@ -524,7 +524,9 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
 
 - Except for distance compensation, everything is tuned and measured on synthetic material; listening
   tests are pending. The real-voice measurements of distance use simulated distances and, for speech,
-  simulated effort: no recordings at several distances, or soft and loud speech of one talker, yet.
+  simulated effort. A first check on five real talkers who read normally and then softly suggests that
+  speech which gets softer on purpose is often raised as if the talker had moved away (three of the five):
+  for such material lower *Distance*. The measurement on more talkers is still to be done.
 - Without lookahead the first instants of a transient faster than the attack can exceed Peak
   Ceiling, and the gain of a weak syllable arrives after the start of the syllable.
 - Syllable leveling follows vowel nuclei, not words: very fast, fused syllables are grouped; in
@@ -543,7 +545,8 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
 - Room reduction removes less reverberation than the AI de-reverb tools measured in M13 and moves the
   sound slightly away from the direct sound.
 - **CPU**: in the comparison with commercial plug-ins (same machine, same material) ZYGOTE COMP was the
-  heaviest; the analysis runs sample by sample even for engines that are switched off.
+  heaviest. 0.4.1 needs 16 % less with the default settings; the comparison was not repeated. Most of the
+  analysis runs sample by sample even for engines that are switched off.
 - Windows only for now; the binary is not code-signed.
 
 ## License

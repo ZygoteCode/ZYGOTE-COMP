@@ -4,6 +4,6 @@ namespace zygote::dsp
 {
 const char* DspInfo::versionString() noexcept
 {
-    return "0.4.0";
+    return "0.4.1";
 }
 } // namespace zygote::dsp

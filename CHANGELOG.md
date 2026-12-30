@@ -4,6 +4,30 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.4.1] — 2026-12-30
+
+The same sound as 0.4.0 with less CPU.
+
+### Changed
+- **16 % less CPU with the default settings**: 3550 → 2980 processor cycles per stereo sample at 48 kHz
+  (Studio mode, a new instance as it opens). Three savings that cannot change a result:
+  - the true-peak meter skips its interpolation when no value its window can produce can exceed the maximum
+    already read (exact bound: L1 norm of the interpolator × window maximum);
+  - Breath Control does not run at 0 dB, once its last reduction is released;
+  - the measurement of the loudness target does not run while the target is off and its gain is back at 0 dB.
+
+  The output is bit-identical to 0.4.0 on 12 combinations of material and settings, one of them with every
+  engine and stage on. Parameters, presets and sessions are unchanged.
+- `zygote_perf --defaults` measures a new instance as it opens, and every run also reports processor cycles
+  per stereo sample, which do not depend on what else the machine is doing.
+- `scripts/build.ps1 -Jobs N` limits the parallel compile jobs on a machine in use.
+
+### Documentation
+- Known limitation made explicit: in a first check on five real talkers a voice that gets softer on purpose
+  was often raised as if it had moved away. The earlier figures for speech use simulated effort.
+- `docs/NEURAL_STUDY.md` (Italian): a study on paper of where neural networks would make sense. Nothing of it
+  is implemented: the plug-in contains no neural network.
+
 ## [0.4.0] — 2026-12-22
 
 Measured for the first time against real commercial plug-ins; undo, A/B and honest comparisons inside the

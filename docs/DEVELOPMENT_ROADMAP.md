@@ -158,7 +158,7 @@ Build Release, pacchetto di installazione, documentazione utente, preset version
 | 13 Pop sopra 60 Hz | misurato, non adottato (falsi allarmi sulle voci gravi vere) |
 | 14 Target di loudness ad anello chiuso | fatto (errore massimo 0,20 LU) |
 | 15 AUTO per Syllable e Distance | fatto |
-| 16 CPU / AVX2 | AVX2 misurato (1–3 %), non adottato; CPU resta il punto più debole nel confronto |
+| 16 CPU / AVX2 | AVX2 misurato (1–3 %), non adottato; −16 % con le impostazioni di serie (v0.4.1, uscita identica); CPU resta il punto più debole nel confronto |
 | 17 Side-chain esterno | fatto |
 | 18–20 Annulla/ripeti, A/B, delta e bypass pareggiato | fatti |
 

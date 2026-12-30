@@ -13,7 +13,8 @@ param(
     [string] $Target = '',
     [switch] $Clean,
     [switch] $NoTests,
-    [switch] $Fresh
+    [switch] $Fresh,
+    [int] $Jobs = 0          # parallel compile jobs; 0 = as many as the machine allows
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -48,6 +49,7 @@ if ($Fresh) { $configureArgs += '--fresh' }
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
 $buildArgs = @('--build', $build, '--parallel')
+if ($Jobs -gt 0) { $buildArgs += "$Jobs" }
 if ($Target) { $buildArgs += @('--target', $Target) }
 & $cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
