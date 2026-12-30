@@ -60,22 +60,28 @@ namespace id
     inline constexpr const char* delta               = "delta";
     inline constexpr const char* bypassMatch         = "bypassMatch";
     inline constexpr const char* externalSidechain   = "externalSidechain";
+    // v0.5: smart loudness with its noise guard; whether the gains of a take that was read are used
+    inline constexpr const char* loudness            = "loudness";
+    inline constexpr const char* noiseGuard          = "noiseGuard";
+    inline constexpr const char* useTake             = "useTake";
 } // namespace id
 
 /** Version of the saved state layout (stored as an attribute; used to migrate old sessions).
     2 (v0.2.0): adds the H / I / lookahead parameters and the learned distance reference.
     3 (v0.3.0): adds breath, room, loudness target, true peak and true-peak ceiling.
-    4 (v0.4.0): adds delta, bypass match, external side-chain and the A/B compare slots. */
-inline constexpr int kStateVersion = 4;
+    4 (v0.4.0): adds delta, bypass match, external side-chain and the A/B compare slots.
+    5 (v0.5.0): adds smart loudness, noise guard, use take, the take that was read and the last delivery gain. */
+inline constexpr int kStateVersion = 5;
 
 /** Lookahead choices (index -> milliseconds). Index 0 = Off (zero latency). */
 inline constexpr float kLookaheadMs[] = { 0.0f, 5.0f, 10.0f, 20.0f, 30.0f, 40.0f };
 inline constexpr int kNumLookaheadChoices = (int) std::size (kLookaheadMs);
 
 /** True for parameters that presets neither store nor apply: bypass and the monitoring switches
-    (delta, bypass match), the external side-chain (routing), and the lookahead and the true-peak
+    (delta, bypass match), the external side-chain (routing), the lookahead and the true-peak
     switch, which set the plugin latency (engineering choices for the session, not part of a
-    sound). A/B compare leaves the same parameters alone. */
+    sound), and the use of the take that was read (it belongs to this recording). A/B compare
+    leaves the same parameters alone. */
 bool isExcludedFromPresets (const juce::String& parameterId);
 
 /** True for the monitoring switches (bypass, delta, bypass match): undo and A/B leave them alone. */
@@ -138,6 +144,8 @@ private:
     std::atomic<float>* delta {};
     std::atomic<float>* bypassMatch {};
     std::atomic<float>* externalSidechain {};
+    std::atomic<float>* loudness {};
+    std::atomic<float>* noiseGuard {};
 };
 
 /** Writes the user-parameter values suggested by a mode (AvdaParameters) into the state, as

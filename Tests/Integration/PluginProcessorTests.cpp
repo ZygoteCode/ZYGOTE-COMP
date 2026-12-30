@@ -104,9 +104,9 @@ TEST_CASE ("All parameters exist with stable IDs", "[plugin][parameters]")
                              syllable, syllableTarget, syllableMaxBoost, syllableMaxCut, syllableSpeed, syllableSensitivity,
                              syllableContext, syllableTolerance, distance, distanceMaxGain, distanceResponse, distanceGuard,
                              proximityRestore, lookahead, breath, room, loudnessTarget, truePeak, truePeakCeiling,
-                             delta, bypassMatch, externalSidechain })
+                             delta, bypassMatch, externalSidechain, loudness, noiseGuard, useTake })
         REQUIRE (p.getValueTreeState().getParameter (pid) != nullptr);
-    REQUIRE (p.getParameters().size() == 47);
+    REQUIRE (p.getParameters().size() == 50);
     REQUIRE (p.getBypassParameter() == p.getValueTreeState().getParameter (bypass));
 }
 

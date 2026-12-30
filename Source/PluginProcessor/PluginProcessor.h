@@ -7,6 +7,7 @@
 #include "Presets/PresetManager.h"
 #include "Utilities/AutoController.h"
 #include "Utilities/EditHistory.h"
+#include "Utilities/TakeController.h"
 
 namespace zygote
 {
@@ -44,6 +45,9 @@ struct MeterState
     // v0.4: loudness-matched bypass gain, external side-chain (connected = the host feeds the bus)
     std::atomic<float> matchGainDb {};
     std::atomic<bool> sidechainActive { false }, sidechainConnected { false };
+    // v0.5: phrase gain and guard of smart loudness, whether it knows the voice, whether a read take is in use
+    std::atomic<float> phraseGainDb {}, noiseGuardDb {};
+    std::atomic<bool> smartKnowsVoice { false }, takeInUse { false };
 
     static void raise (std::atomic<float>& a, float v) noexcept
     {
@@ -120,6 +124,13 @@ public:
     /** Undo / redo and A/B compare of the user's edits (message thread). */
     EditHistory& getEditHistory() noexcept { return history; }
 
+    /** READ TAKE (v0.5; message thread). */
+    TakeController& getTakeController() noexcept { return take; }
+    /** The parameters as the engine gets them (any thread). */
+    [[nodiscard]] dsp::AvdaParameters readParameters() const noexcept { return reader.read(); }
+    /** The reference LEARN CLOSE fixed: level, tone, pitch in semitones re 100 Hz; left alone when there is none. */
+    void getPinnedDistanceReference (double& levelDb, double& tiltDb, double& semitones) const noexcept;
+
 protected:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
@@ -139,9 +150,15 @@ private:
     juce::AudioParameterBool* bypassParameter = nullptr;
     std::unique_ptr<presets::PresetManager> presetManager;
     AutoController autoController { *this };
+    TakeController take { *this };
+    std::atomic<float>* useTake = nullptr;
     std::atomic<bool> statsResetRequested { false };
     std::atomic<bool> loudnessResetRequested { false };
     int timerTicks = 0;
+    // Smart loudness starts from the gain at rest it had with the same target; kept with the session.
+    std::atomic<float> knownDeliveryGain { std::numeric_limits<float>::quiet_NaN() };
+    std::atomic<int> knownDeliveryTarget { 0 };
+    std::atomic<bool> knownDeliveryRestored { false };
 
     // Learned distance reference: commands to the audio thread, the values it publishes (for
     // saving) and the values to restore from a loaded session.

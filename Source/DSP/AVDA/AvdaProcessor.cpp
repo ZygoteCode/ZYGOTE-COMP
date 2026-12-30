@@ -43,6 +43,8 @@ namespace
     constexpr double kProximityShelfQ = 0.5;
     constexpr double kLookaheadFadeS = 0.020;
     constexpr double kRoomFadeS = 0.020;      // crossfade of the room reduction and the true-peak stage
+    // Smart loudness lifts a phrase only as far as its background stays 15 dB below it.
+    constexpr double kPhraseSnrDb = 15.0;
 
     double slopeFromRatio (double r) noexcept { return 1.0 - 1.0 / std::max (r, 1.0); }
     double ratioFromSlope (double s) noexcept { return 1.0 / (1.0 - std::clamp (s, 0.0, 0.999999)); }
@@ -94,6 +96,13 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     truePeakLimiter.prepare (fs, kMaxChannels);
     tpLatency = truePeakLimiter.latencySamples();
     loudnessTarget.prepare (fs);
+    tickClock.prepare (fs);
+    smartLoudness.prepare (fs);
+    noiseGuard.prepare (fs);
+    aTake = onePoleCoefficient (0.030, fs);
+    takeEar.prepare (fs);
+    for (auto& k : takeWeighting)
+        k.prepare (fs);
     for (auto& cs : character)
         cs.prepare (fs);
 
@@ -111,6 +120,7 @@ void AvdaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     holdSibilance.prepare (maxLookahead);
     holdPlosive.prepare (maxLookahead);
     holdBreath.prepare (maxLookahead);
+    dUsable.prepare (maxLookahead);
     lookaheadFadeStep = 1.0 / (kLookaheadFadeS * fs);
     lookahead = lookaheadFrom = 0;
     lookaheadFade = 1.0;
@@ -200,6 +210,24 @@ void AvdaProcessor::reset() noexcept
     outputMeter.reset();
     truePeakLimiter.reset();
     loudnessTarget.reset();
+    tickClock.reset();
+    smartLoudness.reset();
+    noiseGuard.reset();
+    smartWasOn = false;
+    guardIdle = true;
+    dUsable.reset();
+    hostRuns = hostJumped = false;
+    takeTrust.restart();
+    takeBlend = 0.0;
+    playedPower = 0.0;
+    playedSamples = 0;
+    distanceUsed = distanceStep = deliveryStep = deliveryUsed = 0.0;
+    lastGuide = nullptr;
+    lastGuideDistance = lastGuideDelivery = takeSwapped = false;
+    takeEar.reset();
+    for (auto& k : takeWeighting)
+        k.reset();
+    takeSums = {};
     tpState = RoomState::Off;
     tpFade = 0.0;
     tpWarmup = 0;
@@ -287,6 +315,8 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
     target.loudnessTarget        = std::clamp (p.loudnessTarget, 0, kNumLoudnessTargets - 1);
     target.truePeak              = p.truePeak;
     target.truePeakCeilingDb     = std::clamp (p.truePeakCeilingDb, -20.0, 0.0);
+    target.loudness              = clamp01 (p.loudness);
+    target.noiseGuard            = clamp01 (p.noiseGuard);
 
     syllableConfig.amount           = target.syllable;
     syllableConfig.target           = target.syllableTarget;
@@ -313,6 +343,124 @@ void AvdaProcessor::setParameters (const AvdaParameters& p) noexcept
 
     if (! prepared)
         snapSmoothers();
+}
+
+//==================================================================================================
+void AvdaProcessor::setTransport (bool running, std::int64_t firstSample) noexcept
+{
+    // Hosts count the timeline in their own way: up to 2 ms of difference is the same place.
+    const auto near = (std::int64_t) (0.002 * fs);
+    if (running && (! hostRuns || std::abs (firstSample - hostSample) > near))
+    {
+        hostSample = firstSample;
+        hostJumped = true;
+        tickClock.align (firstSample);
+    }
+    hostRuns = running;
+}
+
+void AvdaProcessor::setTakeQueue (TakeQueue* queue) noexcept
+{
+    if (queue != takeQueue)
+    {
+        takeQueue = queue;
+        takeEar.reset();
+        for (auto& k : takeWeighting)
+            k.reset();
+        takeSums = {};
+    }
+}
+
+void AvdaProcessor::setTakePlan (const TakePlan* plan) noexcept
+{
+    if (plan != takePlan)
+    {
+        takePlan = plan;
+        takeTrust.restart();
+    }
+}
+
+/** Playback starts, or jumps, at a place that was read: the slow measures start from what they were there. */
+void AvdaProcessor::startFromTake() noexcept
+{
+    takeTrust.restart();
+    playedPower = 0.0;
+    playedSamples = 0;
+    takeSums = {};
+    const auto tick = takePlan != nullptr ? takePlan->tickOf (hostSample) : 0;
+    const bool known = takePlan != nullptr && takePlan->isKnown (tick);
+    takeBlend = known ? 1.0 : 0.0;
+    if (! known)
+        return;
+    const auto seed = takePlan->seedAt (tick);
+    if (! seed.valid)
+        return;
+    phrase.seed (seed.floorDb, seed.phraseDb, seed.phraseBodyDb);
+    if (seed.syllableKnown)
+        syllableEngine.seed (seed.syllableDb, seed.syllableSpreadDb);
+    if (seed.voiceKnown)
+        distanceEngine.seedSlowLevel (seed.voiceDb);
+}
+
+/** READ TAKE: adds up one sample, sends a row at the end of each complete tick. */
+void AvdaProcessor::captureTake (const double* before, int numChannels, bool usable, double inputPower, double levelDb, double distanceDb,
+                                 const PhraseMemory::Output& pm, bool tick) noexcept
+{
+    auto& s = takeSums;
+    ++s.samples;
+    s.usable += usable ? 1 : 0;
+    s.inputPower += inputPower;
+    if (distanceEngine.measuredVowel())
+    {
+        ++s.vowel;
+        s.level += levelDb;
+        s.tilt += distanceEngine.measuredTiltDb();
+    }
+    takeEar.push (before[0], numChannels > 1 ? before[1] : 0.0);
+    for (int c = 0; c < numChannels; ++c)
+    {
+        const double k = takeWeighting[(std::size_t) c].process (before[c]);
+        s.outputPower += k * k;
+        s.outputPeak = std::max (s.outputPeak, std::abs (before[c]));
+    }
+    if (! tick)
+        return;
+    const int length = tickClock.samplesPerTick();
+    if (s.samples == length)
+    {
+        TakeRow r;
+        r.inputTick = TakePlan::floorDiv (hostSample, length);
+        r.powerTick = TakePlan::floorDiv (hostSample - lookahead, length);
+        r.loudnessTick = TakePlan::floorDiv (hostSample - lookahead - takeEar.delaySamples(), length);
+        auto& in = r.in;
+        in.inputDb = (float) powerToDb (s.inputPower / length);
+        in.share = (float) s.vowel / (float) length;
+        if (s.vowel > 0)
+        {
+            in.levelDb = (float) (s.level / s.vowel);
+            in.tiltDb = (float) (s.tilt / s.vowel);
+        }
+        if (const double f0 = pitchTracker.f0(); pitchTracker.periodicity() >= DistanceCompensator::kMinPeriodicity && f0 >= 55.0 && f0 <= 1000.0)
+            in.semitones = (float) (12.0 * std::log2 (f0 / 100.0));
+        in.noiseDb = (float) distanceEngine.noiseLevelDb();
+        in.distanceDb = (float) distanceDb;
+        in.detectorDb = (float) leveler.levelDb();
+        in.vowel = (std::int8_t) formantTracker.vowelCell();
+        in.usable = 2 * s.usable > length;
+        in.floorDb = (float) pm.floorDb;
+        in.phraseDb = (float) pm.phraseDb;
+        in.phraseBodyDb = (float) pm.phraseBodyDb;
+        in.voiceDb = (float) distanceEngine.slowLevelDb();
+        in.voiceKnown = distanceEngine.hasSlowLevel();
+        in.syllableDb = (float) syllableEngine.typicalLevelDb();
+        in.syllableSpreadDb = (float) syllableEngine.spreadDb();
+        in.syllableKnown = syllableEngine.knowsSyllables();
+        r.out.loudnessDb = (float) takeEar.evaluate();
+        r.out.powerDb = (float) powerToDb (s.outputPower / length);
+        r.out.peakDb = (float) amplitudeToDb (s.outputPeak);
+        takeQueue->push (r);
+    }
+    s = {};
 }
 
 void AvdaProcessor::applyTargetsToSmoothers() noexcept
@@ -452,7 +600,7 @@ void AvdaProcessor::controlTick() noexcept
     leveler.setFreeze (lastFreeze);
 
     // Proximity restoration shelf follows the distance gain at control rate (0 dB = identity).
-    const double toneDb = (frozenGrDb >= 0.0) ? 0.0 : amount.current * distanceEngine.toneGainDb (distanceConfig.proximity);
+    const double toneDb = (frozenGrDb >= 0.0) ? 0.0 : amount.current * clamp01 (distanceConfig.proximity) * distanceUsed;
     if (std::abs (toneDb - appliedToneDb) > 0.01 || (toneDb == 0.0 && appliedToneDb != 0.0))
     {
         for (auto& c : ch)
@@ -531,6 +679,30 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     }
     autoGainWasOn = autoGainOn;
     const double bypassTarget = target.bypass ? 1.0 : 0.0;
+    // Smart loudness follows the global Amount like every dynamic action (0 % = off).
+    const double smartDepth = frozenGrDb >= 0.0 ? 0.0 : target.loudness * target.amount;
+    const bool smartOn = smartDepth > 0.0;
+
+    // A plan that says nothing about the gains in use leaves them alone.
+    const TakePlan* const guide = hostRuns ? takePlan : nullptr;
+    const bool guideDistance = guide != nullptr && guide->hasDistance && target.distance > 0.0;
+    const bool guideDelivery = guide != nullptr && guide->hasDelivery && (smartOn || target.loudnessTarget > 0);
+    if (hostJumped)
+    {
+        startFromTake();
+        if (smartWasOn)
+            smartLoudness.jump();
+        hostJumped = takeSwapped = false;
+        distanceStep = deliveryStep = 0.0;
+    }
+    else if (guide != lastGuide || guideDistance != lastGuideDistance || guideDelivery != lastGuideDelivery)
+    {
+        takeSwapped = true;
+        takeBlend = guide != nullptr && guide->isKnown (guide->tickOf (hostSample)) && takeTrust.isTrusted() ? 1.0 : 0.0;
+    }
+    lastGuide = guide;
+    lastGuideDistance = guideDistance;
+    lastGuideDelivery = guideDelivery;
 
     for (int n = 0; n < numSamples; ++n)
     {
@@ -628,7 +800,42 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
                                   syllableEngine.inNucleus(), formantTracker.vowelCell(), pitchTracker.f0(),
                                   pitchTracker.periodicity() },
                                 distanceConfig);
-        const double gDist = distanceEngine.gainDb();
+        double gDist = distanceEngine.gainDb();
+        const bool tick = tickClock.step(); // last sample of a 10 ms tick
+        // READ TAKE (v0.5, DSP_MATHEMATICS 19): where the audio is the one that was read, its gains are known.
+        double gDistAudio = gDist;
+        if (guide != nullptr || takeBlend > 0.0)
+        {
+            playedPower += pK;
+            ++playedSamples;
+            const auto place = guide != nullptr ? guide->tickOf (hostSample) : 0;
+            const bool known = guide != nullptr && guide->isKnown (place);
+            if (tick)
+            {
+                if (known && playedSamples == tickClock.samplesPerTick())
+                    takeTrust.update (powerToDb (playedPower / playedSamples), guide->inputLevelDb (place));
+                playedPower = 0.0;
+                playedSamples = 0;
+            }
+            const double wanted = known && takeTrust.isTrusted() ? 1.0 : 0.0;
+            takeBlend = wanted + aTake * (takeBlend - wanted);
+            if (std::abs (takeBlend - wanted) < 1.0e-6)
+                takeBlend = wanted;
+            if (guideDistance && takeBlend > 0.0)
+            {
+                gDistAudio += takeBlend * (guide->at (guide->distanceDb, hostSample - lookahead) - gDist);
+                gDist += takeBlend * (guide->at (guide->distanceDb, hostSample) - gDist);
+            }
+        }
+        if (takeSwapped)
+            distanceStep = distanceUsed - gDistAudio;
+        if (distanceStep != 0.0)
+        {
+            gDistAudio += distanceStep;
+            gDist += distanceStep;
+            distanceStep = std::abs (distanceStep) < 1.0e-4 ? 0.0 : aTake * distanceStep;
+        }
+        distanceUsed = gDistAudio;
         const double gPre = (frozenGrDb >= 0.0) ? 0.0 : gSyl + gDist;
 
         //-- 2c. breath control (DSP_MATHEMATICS 14): an attenuation applied after the leveler,
@@ -748,7 +955,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         double grAudio = holdBroadband.process (grBroadband);
         const double breathAudioDb = holdBreath.process (frozenGrDb >= 0.0 ? 0.0 : breathDemandDb);
         double liftNow = lift;
-        double gainDb = a * (gPre + liftNow - grAudio - breathAudioDb);
+        const double gPreAudio = (gDistAudio == gDist || frozenGrDb >= 0.0) ? gPre : gSyl + gDistAudio;
+        double gainDb = a * (gPreAudio + liftNow - grAudio - breathAudioDb);
         if (frozenGrDb >= 0.0)
         {
             grBroadband = grAudio = frozenGrDb;
@@ -787,7 +995,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             roomState = RoomState::Warming;
             roomWarmup = 2 * roomLatency;
         }
-        double yRoom[kMaxChannels] {}, wPre[kMaxChannels] {}, uSrc[kMaxChannels] {};
+        double yRoom[kMaxChannels] {}, wPre[kMaxChannels] {}, wOut[kMaxChannels] {}, uSrc[kMaxChannels] {};
         if (roomState != RoomState::Off)
         {
             double frame[kMaxChannels] {};
@@ -846,6 +1054,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             // Optional circuit-inspired colouration (exact identity while both drives are 0).
             y = character[(std::size_t) c].process (y, fetDrive.current, transformerDrive.current, a * grAudio);
             const double w = mixNow * y + (1.0 - mixNow) * xA;
+            wOut[c] = w;
             wPre[c] = gOut * w;
             uSrc[c] = uA;
         }
@@ -855,8 +1064,68 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         // it and holds in pauses and breaths.
         const double targetLufs = target.loudnessTarget > 0 ? kLoudnessTargetLufs[target.loudnessTarget]
                                                             : std::numeric_limits<double>::quiet_NaN();
-        const double targetGainDb = loudnessTarget.process (wPre, C, targetLufs, pm.active && pm.lowLevel < 0.5);
-        const double gTarget = (targetGainDb == 0.0) ? 1.0 : dbToAmplitude (targetGainDb);
+        double targetGainDb = 0.0, guardDb = 0.0;
+        // What smart loudness may judge: active voice, no pop, no breath. A soft phrase after a loud one is "low level" for
+        // its first half second, like a breath; unlike a breath it has a pitch.
+        const bool usable = pm.active && cP < 0.5 && (pm.lowLevel < 0.5 || pitchTracker.periodicity() >= DistanceCompensator::kMinPeriodicity);
+        if (takeQueue != nullptr && hostRuns)
+            captureTake (wOut, C, usable, pK, lLoud, gDist, pm, tick);
+        if (! smartOn)
+        {
+            if (smartWasOn)
+                loudnessTarget.start (smartLoudness.gainDb()); // goes on from there
+            targetGainDb = loudnessTarget.process (wPre, C, targetLufs, pm.active && pm.lowLevel < 0.5);
+        }
+        else
+        {
+            // Smart loudness (v0.5, DSP_MATHEMATICS 18): one gain for the phrases and the target.
+            if (! smartWasOn)
+            {
+                const double now = loudnessTarget.gainDbValue();
+                const bool remembered = now == 0.0 && std::isfinite (knownDelivery) && knownDeliveryTarget == target.loudnessTarget;
+                smartLoudness.start (remembered ? knownDelivery : now, remembered || now != 0.0);
+                dUsable.reset();
+            }
+            dUsable.push (usable ? 1.0 : 0.0);
+            const double room = distanceEngine.hasSlowLevel()
+                                    ? distanceEngine.slowLevelDb() + NoiseGuard::kPowerAboveMeanDb - distanceEngine.noiseLevelDb() - kPhraseSnrDb
+                                    : 0.0;
+            targetGainDb = smartLoudness.process ({ wOut, C, targetLufs, target.outputGainDb, dUsable.read (lookahead) > 0.5, room,
+                                                    tpFade * truePeakLimiter.gainReductionDb(), tick },
+                                                  smartDepth);
+        }
+        smartWasOn = smartOn;
+        if (guideDelivery && takeBlend > 0.0)
+        {
+            targetGainDb += takeBlend * (guide->at (guide->deliveryDb, hostSample - lookahead) - targetGainDb);
+            if (smartOn)
+                smartLoudness.follow (targetGainDb);
+            else
+                loudnessTarget.follow (targetGainDb);
+        }
+        if (takeSwapped)
+        {
+            deliveryStep = deliveryUsed - targetGainDb;
+            takeSwapped = false;
+        }
+        if (deliveryStep != 0.0)
+        {
+            targetGainDb += deliveryStep;
+            deliveryStep = std::abs (deliveryStep) < 1.0e-4 ? 0.0 : aTake * deliveryStep;
+        }
+        deliveryUsed = targetGainDb;
+        ++hostSample;
+        // Noise guard (DSP_MATHEMATICS 18.5): where nobody speaks, the gain added so far is taken back.
+        if (smartOn || ! guardIdle)
+        {
+            if (guardIdle)
+                noiseGuard.reset();
+            const double added = gainDb + (autoGainOn ? autoGainDb : 0.0) + targetGainDb;
+            guardDb = noiseGuard.process ({ lLoud, distanceEngine.hasSlowLevel(), distanceEngine.slowLevelDb(), syllableEngine.inNucleus(), added },
+                                          smartOn ? target.noiseGuard : 0.0);
+            guardIdle = ! smartOn && guardDb == 0.0;
+        }
+        const double gTarget = (targetGainDb == 0.0 && guardDb == 0.0) ? 1.0 : dbToAmplitude (targetGainDb - guardDb);
 
         // True-peak limiter: adds its latency; engages after a warm-up and crossfades in and out
         // over 20 ms (like the room stage); the bypass signal is delayed alike.
@@ -889,7 +1158,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         }
         // Closed loop around the true-peak limiter (DSP_MATHEMATICS 16.4): the loudness it takes
         // away is measured and given back to the target gain.
-        if (target.loudnessTarget > 0 && tpState != RoomState::Off)
+        if (target.loudnessTarget > 0 && tpState != RoomState::Off && ! smartOn)
         {
             double gained[kMaxChannels] {};
             for (int c = 0; c < C; ++c)
@@ -1038,6 +1307,8 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             const double momentary = outputMeter.momentaryLufs(); // NaN until the first 400 ms
             r[kTelMomentary]        = std::isfinite (momentary) ? (float) momentary : -120.0f;
             r[kTelGrBreath]         = (float) (frozenGrDb >= 0.0 ? 0.0 : a * breathAudioDb);
+            r[kTelPhraseGain]       = (float) (smartOn ? targetGainDb - smartLoudness.restDb() : 0.0);
+            r[kTelNoiseGuard]       = (float) guardDb;
         }
 
         block.grLevelerMax        = std::max (block.grLevelerMax, (float) grLev);
@@ -1049,6 +1320,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
         block.confArticulationMax = std::max (block.confArticulationMax, (float) cA);
         block.confSibilanceMax    = std::max (block.confSibilanceMax, (float) cS);
         block.confPlosiveMax      = std::max (block.confPlosiveMax, (float) cP);
+        block.noiseGuardDb        = std::max (block.noiseGuardDb, (float) guardDb);
         liftSum += liftNow;
         syllableMin = std::min (syllableMin, gSyl);
         syllableMax = std::max (syllableMax, gSyl);
@@ -1083,10 +1355,14 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.integratedLufs    = (float) outputMeter.integratedLufs();
     block.loudnessRangeLu   = (float) outputMeter.loudnessRangeLu();
     block.truePeakMaxDbtp   = (float) outputMeter.truePeakMaxDbtp();
-    block.targetGainDb      = (float) loudnessTarget.gainDbValue();
+    block.targetGainDb      = (float) (smartOn ? smartLoudness.gainDb() : loudnessTarget.gainDbValue());
     block.truePeakActive    = tpFade > 0.0;
     block.matchGainDb       = (float) amplitudeToDb (matchGain);
     block.sidechainActive   = K > 0;
+    block.phraseGainDb      = (float) (smartOn ? smartLoudness.gainDb() - smartLoudness.restDb() : 0.0);
+    block.smartKnowsVoice   = smartOn && smartLoudness.knowsVoice();
+    block.takeInUse         = takeBlend > 0.5;
+    block.deliveryRestDb    = smartOn && smartLoudness.knowsRest() ? (float) smartLoudness.restDb() : std::numeric_limits<float>::quiet_NaN();
 }
 
 } // namespace zygote::dsp

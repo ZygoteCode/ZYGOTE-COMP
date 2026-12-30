@@ -3,6 +3,11 @@
 //   zygote_render --in in.wav --out out.wav --proc <A|Ap|B|C|D|E>
 //                 [--set key=value ...] [--telemetry tel.npy [--telemetry-every N]]
 //                 [--block N | --random-blocks SEED]
+//                 [--take [--read key=value ...] [--timeline SAMPLE]]
+//
+// --take renders twice: a first pass reads the take (READ TAKE, with --read settings if they differ), the second plays
+// it with its gains. --timeline: the host position of the first sample. --take-frames FILE writes what was read (raw
+// dsp::TakeFrame rows) and stops there: for trying the solver without reading again.
 //
 // The telemetry .npy holds one row per sample (or every N-th sample); a sidecar <telemetry>.json lists the columns,
 // the processor, the full settings and the DSP engine version, so every report is traceable.
@@ -10,6 +15,7 @@
 #include "DSP/AVDA/AvdaProcessor.h"
 #include "DSP/Core/DspInfo.h"
 #include "DSP/Dynamics/BaselineCompressor.h"
+#include "DSP/Take/TakeStore.h"
 #include "WavFile.h"
 
 #include <algorithm>
@@ -29,8 +35,10 @@ namespace
 {
 struct Options
 {
-    std::string in, out, proc = "B", telemetry;
-    std::vector<std::pair<std::string, std::string>> sets;
+    std::string in, out, proc = "B", telemetry, takeFrames;
+    std::vector<std::pair<std::string, std::string>> sets, readSets;
+    bool take = false;
+    long long timeline = 0;
     int block = 512;
     int telemetryEvery = 1;
     bool randomBlocks = false;
@@ -60,13 +68,17 @@ bool parse (int argc, char** argv, Options& o)
         else if (a == "--telemetry-every") o.telemetryEvery = std::max (1, std::atoi (next().c_str()));
         else if (a == "--block") o.block = std::max (1, std::atoi (next().c_str()));
         else if (a == "--random-blocks") { o.randomBlocks = true; o.seed = (unsigned) std::strtoul (next().c_str(), nullptr, 10); }
-        else if (a == "--set")
+        else if (a == "--set" || a == "--read")
         {
             const std::string kv = next();
             const auto eq = kv.find ('=');
             if (eq == std::string::npos) return false;
-            o.sets.emplace_back (kv.substr (0, eq), kv.substr (eq + 1));
+            if (kv.substr (0, eq) == "take") { o.take = std::atoi (kv.substr (eq + 1).c_str()) != 0; continue; }
+            (a == "--set" ? o.sets : o.readSets).emplace_back (kv.substr (0, eq), kv.substr (eq + 1));
         }
+        else if (a == "--take") o.take = true;
+        else if (a == "--take-frames") { o.take = true; o.takeFrames = next(); }
+        else if (a == "--timeline") o.timeline = std::atoll (next().c_str());
         else if (a == "--help" || a == "-h") return false;
         else { std::fprintf (stderr, "unknown argument: %s\n", a.c_str()); return false; }
     }
@@ -149,7 +161,7 @@ bool configureAvda (const Options& o, dsp::AvdaParameters& p, double& frozenGr, 
         { "distanceMaxGain", &p.distanceMaxGainDb }, { "distanceResponse", &p.distanceResponseS },
         { "distanceGuard", &p.distanceGuard }, { "proximity", &p.proximityRestore },
         { "lookahead", &p.lookaheadMs }, { "breath", &p.breathDb }, { "room", &p.room },
-        { "truePeakCeiling", &p.truePeakCeilingDb } };
+        { "truePeakCeiling", &p.truePeakCeilingDb }, { "loudness", &p.loudness }, { "noiseGuard", &p.noiseGuard } };
     for (const auto& [k, v] : o.sets)
     {
         if (k == "defaults")
@@ -205,7 +217,8 @@ std::string avdaJson (const dsp::AvdaParameters& p, double frozenGr)
       << ",\"distanceResponse\":" << p.distanceResponseS << ",\"distanceGuard\":" << p.distanceGuard
       << ",\"proximity\":" << p.proximityRestore << ",\"lookahead\":" << p.lookaheadMs
       << ",\"breath\":" << p.breathDb << ",\"room\":" << p.room << ",\"loudnessTarget\":" << p.loudnessTarget
-      << ",\"truePeak\":" << (p.truePeak ? 1 : 0) << ",\"truePeakCeiling\":" << p.truePeakCeilingDb << "}";
+      << ",\"truePeak\":" << (p.truePeak ? 1 : 0) << ",\"truePeakCeiling\":" << p.truePeakCeilingDb
+      << ",\"loudness\":" << p.loudness << ",\"noiseGuard\":" << p.noiseGuard << "}";
     return j.str();
 }
 
@@ -258,10 +271,49 @@ int main (int argc, char** argv)
             std::fprintf (stderr, "error: %s\n", error.c_str());
             return 2;
         }
+        // READ TAKE: a first pass over a copy of the audio, then its gains.
+        std::unique_ptr<dsp::TakePlan> plan;
+        if (o.take)
+        {
+            dsp::AvdaParameters readWith = params;
+            double unused = -1.0;
+            Options ro = o;
+            ro.sets.insert (ro.sets.end(), o.readSets.begin(), o.readSets.end());
+            if (! configureAvda (ro, readWith, unused, error))
+            {
+                std::fprintf (stderr, "error: %s\n", error.c_str());
+                return 2;
+            }
+            dsp::AvdaProcessor reader;
+            reader.setParameters (readWith);
+            reader.prepare (audio.sampleRate, 4096, numCh);
+            dsp::TakeQueue queue (4096);
+            dsp::TakeStore store;
+            store.beginReading (dsp::TakeSettings::from (readWith), (int) std::lround (0.010 * audio.sampleRate), audio.sampleRate);
+            reader.setTakeQueue (&queue);
+            auto copy = audio.channels;
+            forEachBlock (total, o, [&] (int offset, int len) {
+                for (int c = 0; c < numCh; ++c)
+                    ptrs[(std::size_t) c] = copy[(std::size_t) c].data() + offset;
+                reader.setTransport (true, o.timeline + offset);
+                reader.process (ptrs.data(), numCh, len);
+                for (dsp::TakeRow r; queue.pop (r);)
+                    store.add (r);
+            });
+            if (! o.takeFrames.empty())
+            {
+                std::ofstream f (o.takeFrames, std::ios::binary);
+                f.write (reinterpret_cast<const char*> (store.all().data()), (std::streamsize) (store.all().size() * sizeof (dsp::TakeFrame)));
+                return f ? 0 : 1;
+            }
+            plan = store.solve (dsp::TakeSettings::from (params));
+        }
+
         dsp::AvdaProcessor avda;
         avda.setParameters (params);
         avda.prepare (audio.sampleRate, 4096, numCh);
         avda.setFrozenGainReductionForTest (frozenGr);
+        avda.setTakePlan (plan.get());
 
         // Telemetry rows: every sample, or every N-th one (a minute at 48 kHz is ~400 MB of full rows).
         const bool wanted = ! o.telemetry.empty();
@@ -272,6 +324,8 @@ int main (int argc, char** argv)
         forEachBlock (total, o, [&] (int offset, int len) {
             for (int c = 0; c < numCh; ++c)
                 ptrs[(std::size_t) c] = audio.channels[(std::size_t) c].data() + offset;
+            if (o.take)
+                avda.setTransport (true, o.timeline + offset);
             if (! wanted)
             {
                 avda.process (ptrs.data(), numCh, len);

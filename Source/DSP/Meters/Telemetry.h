@@ -40,9 +40,11 @@ enum TelemetryColumn : int
     kTelGrBreath,        // dB, breath attenuation applied to the audio (after the global Amount)
     kTelRoomSuppression, // dB, mean attenuation of the room reduction (energy-weighted, last STFT frame)
     kTelRoomT60,         // s, estimated reverberation time
-    kTelTargetGain,      // dB, loudness-target gain
+    kTelTargetGain,      // dB, gain of the delivery stage (loudness target, or smart loudness with its phrase gain)
     kTelTruePeakGr,      // dB, true-peak limiter gain reduction
     kTelMomentary,       // LUFS, momentary loudness of the output (updated every 100 ms; -120 until defined)
+    kTelPhraseGain,      // dB, smart loudness: gain of this phrase around the gain at rest
+    kTelNoiseGuard,      // dB, attenuation of the noise guard
     kTelNumColumns
 };
 
@@ -52,7 +54,7 @@ inline constexpr std::array<const char*, kTelNumColumns> kTelemetryNames {
     "leveler_level", "floor", "phrase_level", "total_gain", "density",
     "syllable_gain", "nucleus", "distance_gain", "distance_effort", "distance_deficit", "distance_tilt_drop",
     "distance_tilt", "f0", "periodicity", "distance_pitch_drop", "distance_melody_slope", "breath", "gr_breath",
-    "room_suppression", "room_t60", "target_gain", "tp_gr", "momentary"
+    "room_suppression", "room_t60", "target_gain", "tp_gr", "momentary", "phrase_gain", "noise_guard"
 };
 
 /** Block summary for meters (filled by every process() call; plain data, no atomics). */
@@ -108,6 +110,12 @@ struct BlockTelemetry
     // v0.4
     float matchGainDb       = 0.0f;   // dB, gain of the loudness-matched bypass signal
     bool  sidechainActive   = false;  // the detectors are keyed from the side-chain input
+    // v0.5
+    float phraseGainDb      = 0.0f;   // dB, smart loudness: gain of this phrase around the gain at rest (last sample)
+    float noiseGuardDb      = 0.0f;   // dB, block maximum of the noise guard's attenuation
+    bool  smartKnowsVoice   = false;  // smart loudness has heard enough voice to know its usual loudness
+    bool  takeInUse         = false;  // the gains of a take that was read are in use
+    float deliveryRestDb    = std::numeric_limits<float>::quiet_NaN(); // dB, smart loudness: gain at rest, once measured
 };
 
 } // namespace zygote::dsp

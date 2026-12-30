@@ -130,6 +130,24 @@ public:
         return { active, floorDb, phraseDb, powerToDb (ePhraseBody), lowLevel, clamp01 (rate / 8.0), established };
     }
 
+    /** Starts from a voice already known (a take that was read): background, phrase levels. */
+    void seed (double floorLevelDb, double phraseLevelDb, double phraseBodyLevelDb) noexcept
+    {
+        floorDb = std::clamp (floorLevelDb, -110.0, -20.0);
+        ring.fill (kNoMinimum);
+        ring[0] = ringMin = floorDb;
+        ringWrite = ringFilled = 1;
+        subMin = kNoMinimum;
+        subCount = 0;
+        samplesSinceReset = 0; // the short-term envelope may still be charging
+        if (phraseLevelDb > kFloorDb)
+        {
+            ePhrase = dbToPower (phraseLevelDb);
+            ePhraseBody = dbToPower (phraseBodyLevelDb);
+            activeSeconds = 2.0;
+        }
+    }
+
     [[nodiscard]] double onsetRate() const noexcept { return densityAcc * (1.0 - aDensity) * fs; }
 
     static constexpr double kStartFloorDb = -20.0;

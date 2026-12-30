@@ -16,6 +16,7 @@ ZygoteCompProcessor::ZygoteCompProcessor()
 {
     bypassParameter = dynamic_cast<juce::AudioParameterBool*> (state.getParameter (params::id::bypass));
     jassert (bypassParameter != nullptr);
+    useTake = state.getRawParameterValue (params::id::useTake);
     // Undo, redo and A/B carry the preset name with the values.
     history.getContext = [this] { return getPresetManager().getCurrentName(); };
     history.setContext = [this] (const juce::String& name) { getPresetManager().setCurrentName (name); };
@@ -32,6 +33,7 @@ void ZygoteCompProcessor::timerCallback()
         setLatencySamples (latency);
     if (++timerTicks % 5 == 0) // AUTO adaptation at 2 Hz
         autoController.update();
+    take.poll();
 }
 
 ZygoteCompProcessor::~ZygoteCompProcessor()
@@ -66,6 +68,7 @@ bool ZygoteCompProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 void ZygoteCompProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
     avda.setParameters (reader.read());
+    avda.setKnownDeliveryGain (knownDeliveryGain.load(), knownDeliveryTarget.load());
     avda.prepare (sampleRate, maximumExpectedSamplesPerBlock, juce::jmax (1, getTotalNumInputChannels()));
     meters.latencySamples.store (avda.getLatencySamples(), std::memory_order_relaxed);
     setLatencySamples (avda.getLatencySamples());
@@ -100,8 +103,11 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     if (loudnessResetRequested.exchange (false, std::memory_order_acq_rel))
         avda.resetLoudnessMeter();   // flag only: the meter clears itself inside process()
     handleDistanceCommand();
+    if (knownDeliveryRestored.exchange (false, std::memory_order_acq_rel)) // a session loaded after prepareToPlay
+        avda.setKnownDeliveryGain (knownDeliveryGain.load(), knownDeliveryTarget.load());
 
     avda.setParameters (reader.read());
+    take.beginBlock (avda, getPlayHead(), useTake->load (std::memory_order_relaxed) >= 0.5f);
     avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), numSamples, nullptr,
                   numKey > 0 ? key : nullptr, numKey);
     publishMeters();
@@ -118,6 +124,7 @@ void ZygoteCompProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer
     auto p = reader.read();
     p.bypass = true;
     avda.setParameters (p);
+    take.beginBlock (avda, getPlayHead(), useTake->load (std::memory_order_relaxed) >= 0.5f);
     avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), buffer.getNumSamples());
     publishMeters();
 }
@@ -208,7 +215,32 @@ void ZygoteCompProcessor::publishMeters() noexcept
     meters.autoGainDb.store (t.autoGainDb, relaxed);
     meters.numChannels.store (juce::jmin (2, getMainBusNumInputChannels()), relaxed);
     meters.matchGainDb.store (t.matchGainDb, relaxed);
+    meters.phraseGainDb.store (t.phraseGainDb, relaxed);
+    MeterState::raise (meters.noiseGuardDb, t.noiseGuardDb);
+    meters.smartKnowsVoice.store (t.smartKnowsVoice, relaxed);
+    meters.takeInUse.store (t.takeInUse, relaxed);
+    if (std::isfinite (t.deliveryRestDb))
+    {
+        knownDeliveryGain.store (t.deliveryRestDb, relaxed);
+        knownDeliveryTarget.store (avda.getParameters().loudnessTarget, relaxed);
+    }
     meters.sidechainActive.store (t.sidechainActive, relaxed);
+}
+
+void ZygoteCompProcessor::getPinnedDistanceReference (double& levelDb, double& tiltDb, double& semitones) const noexcept
+{
+    if (distanceCommand.load (std::memory_order_acquire) == kDistanceRestore)
+    {
+        levelDb = restoreLevel.load();
+        tiltDb = restoreTilt.load();
+        semitones = restorePitch.load();
+    }
+    else if (publishedPinned.load (std::memory_order_acquire))
+    {
+        levelDb = publishedLevel.load();
+        tiltDb = publishedTilt.load();
+        semitones = publishedPitch.load();
+    }
 }
 
 juce::AudioProcessorParameter* ZygoteCompProcessor::getBypassParameter() const
@@ -235,8 +267,17 @@ void ZygoteCompProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("stateVersion", params::kStateVersion, nullptr);
     tree.removeChild (tree.getChildWithName (kDistanceReferenceType), nullptr);
     tree.removeChild (tree.getChildWithName (EditHistory::kCompareType), nullptr);
+    tree.removeChild (tree.getChildWithName (TakeController::kTakeType), nullptr);
     // A/B compare (v0.4): the active slot and the stored one.
     tree.appendChild (history.saveCompareState(), nullptr);
+    // The gain smart loudness had at rest, and the take that was read (v0.5).
+    if (const float gain = knownDeliveryGain.load(); std::isfinite (gain))
+    {
+        tree.setProperty ("deliveryGain", gain, nullptr);
+        tree.setProperty ("deliveryTarget", knownDeliveryTarget.load(), nullptr);
+    }
+    if (auto t = take.save(); t.isValid())
+        tree.appendChild (t, nullptr);
 
     // A learned distance reference is part of the session (a restore may still be pending if no
     // audio has run since the session was loaded).
@@ -275,6 +316,8 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
     tree.removeChild (ref, nullptr);
     const auto compare = tree.getChildWithName (EditHistory::kCompareType);
     tree.removeChild (compare, nullptr);
+    const auto takeTree = tree.getChildWithName (TakeController::kTakeType);
+    tree.removeChild (takeTree, nullptr);
 
     juce::StringArray present;
     for (const auto& child : tree)
@@ -289,8 +332,12 @@ void ZygoteCompProcessor::setStateInformation (const void* data, int sizeInBytes
             if (! present.contains (ranged->getParameterID()))
                 ranged->setValueNotifyingHost (ranged->getDefaultValue());
 
-    // A/B compare and the undo steps belong to the state just loaded.
+    // A/B compare and the undo steps belong to the state just loaded, like the take that was read.
     history.restoreCompareState (compare);
+    take.restore (takeTree);
+    knownDeliveryTarget.store ((int) tree.getProperty ("deliveryTarget", 0));
+    knownDeliveryGain.store (tree.hasProperty ("deliveryGain") ? (float) (double) tree.getProperty ("deliveryGain") : std::numeric_limits<float>::quiet_NaN());
+    knownDeliveryRestored.store (true, std::memory_order_release);
 
     // A session from before v0.4 keeps what its AUTO adapted (not Syllable and Distance).
     if ((int) tree.getProperty ("stateVersion", 1) < 4 && ! state.state.hasProperty ("autoScope"))

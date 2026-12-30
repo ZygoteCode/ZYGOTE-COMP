@@ -52,7 +52,7 @@ namespace
 bool isExcludedFromPresets (const juce::String& parameterId)
 {
     return isMonitoringParameter (parameterId) || parameterId == id::lookahead || parameterId == id::truePeak
-        || parameterId == id::externalSidechain;
+        || parameterId == id::externalSidechain || parameterId == id::useTake;
 }
 
 bool isMonitoringParameter (const juce::String& parameterId)
@@ -135,6 +135,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::delta, 4 }, "Delta", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::bypassMatch, 4 }, "Bypass Match", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::externalSidechain, 4 }, "External Side-Chain", false));
+    // v0.5 (version hint 5). Smart loudness starts off (0 %: the engine of 0.4.1); the guard only works with it, and
+    // the switch for the take means nothing until one has been read.
+    addFloat (layout, id::loudness, "Smart Loudness", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.loudness, formatPercent, "", 5);
+    addFloat (layout, id::noiseGuard, "Noise Guard", NormalisableRange<float> (0.0f, 1.0f, 0.001f), (float) d.noiseGuard, formatPercent, "", 5);
+    layout.add (std::make_unique<juce::AudioParameterBool> (ParameterID { id::useTake, 5 }, "Use Take", true));
     return layout;
 }
 
@@ -193,6 +198,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
     delta = get (id::delta);
     bypassMatch = get (id::bypassMatch);
     externalSidechain = get (id::externalSidechain);
+    loudness = get (id::loudness);
+    noiseGuard = get (id::noiseGuard);
 }
 
 dsp::AvdaParameters ParameterReader::read() const noexcept
@@ -245,6 +252,8 @@ dsp::AvdaParameters ParameterReader::read() const noexcept
     p.delta                 = delta->load() >= 0.5f;
     p.bypassMatch           = bypassMatch->load() >= 0.5f;
     p.externalSidechain     = externalSidechain->load() >= 0.5f;
+    p.loudness              = loudness->load();
+    p.noiseGuard            = noiseGuard->load();
     return p;
 }
 
@@ -284,7 +293,7 @@ void applyModeDefaults (juce::AudioProcessorValueTreeState& state, dsp::AvdaMode
     set (id::proximityRestore, d.proximityRestore);
     set (id::breath, d.breathDb);
     set (id::room, d.room);
-    // Loudness target and true peak are delivery settings: left as the user set them.
+    // Loudness target, smart loudness, noise guard and true peak are delivery settings: left as the user set them.
 }
 
 } // namespace zygote::params

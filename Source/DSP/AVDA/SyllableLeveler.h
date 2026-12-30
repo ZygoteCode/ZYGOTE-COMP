@@ -116,6 +116,14 @@ public:
         lowRun = 0.0;
     }
 
+    /** Starts from syllables already known (a take that was read): their typical level and spread. */
+    void seed (double typicalDb, double spread) noexcept
+    {
+        mu = typicalDb;
+        mad = std::max (spread, 0.0) / 1.25;
+        count = std::max (count, kWarmupSyllables);
+    }
+
     /** Per-sample update; returns the syllable gain in dB (before the global Amount). */
     double process (const Inputs& in, const Config& cfg) noexcept
     {
@@ -199,6 +207,8 @@ public:
     /** True on the sample where a syllable was finished (its level entered the estimate). */
     [[nodiscard]] bool syllableFinished() const noexcept { return finished; }
     [[nodiscard]] long syllableCount() const noexcept { return syllables; }
+    /** True once enough syllables were heard for the typical level to be used. */
+    [[nodiscard]] bool knowsSyllables() const noexcept { return count >= kWarmupSyllables; }
 
 private:
     enum class State

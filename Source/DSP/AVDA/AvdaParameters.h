@@ -84,6 +84,10 @@ struct AvdaParameters
     // Optional lookahead (DSP_MATHEMATICS section 13): 0 = zero latency (default).
     double lookaheadMs         = 0.0;     // 0..40
 
+    // v0.5: smart loudness (DSP_MATHEMATICS section 18). 0 = off: the engine of 0.4.1, bit for bit.
+    double loudness            = 0.0;     // 0..1, how far phrases are brought to one loudness
+    double noiseGuard          = 1.0;     // 0..1, gain taken back where nobody speaks (with loudness > 0 only)
+
     // v0.4: monitoring and routing (not part of a sound: presets leave them alone).
     bool   delta               = false;   // output = processed - bypass signal (what the processing changes)
     bool   bypassMatch         = false;   // bypass at the processed loudness (level-matched comparison)

@@ -7,6 +7,8 @@ add_library(zygote_dsp STATIC
     AVDA/AvdaParameters.cpp
     AVDA/AvdaProcessor.cpp
     AVDA/VoiceAnalyzer.cpp
+    Take/TakeSolver.cpp
+    Take/TakeArchive.cpp
 )
 
 target_include_directories(zygote_dsp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

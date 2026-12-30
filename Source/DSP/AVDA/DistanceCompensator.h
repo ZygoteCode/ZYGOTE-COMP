@@ -218,6 +218,18 @@ public:
         refsValid = pinned = true;
     }
 
+    /** Level of the voice (slow average over its vowels) known beforehand from a take that was read: the breath
+        engine has its reference before the first vowel. */
+    void seedSlowLevel (double levelDb) noexcept
+    {
+        if (slowSeconds == 0.0)
+        {
+            levelSlow = levelDb;
+            tilt = 0.0;
+            slowSeconds = kSlowWarmupS;
+        }
+    }
+
     /** Returns to automatic reference tracking. */
     void unpin() noexcept { pinned = tiltPinned = false; }
 
@@ -231,6 +243,7 @@ public:
             aFall = onePoleCoefficient (std::max (0.05, 0.25 * tau), fs);
         }
 
+        measuredNow = false;
         // Noise floors. A sustained voice is periodic, room noise is not: frames with a clear period are
         // left out, so each 8 s window spans the last 8 s of consonants and pauses.
         elapsed += dt;
@@ -241,6 +254,7 @@ public:
         }
         const double brightNoise = brightFloor.value() + kNoiseBiasDb;
         const double noiseDb = std::min (in.floorDb, noiseFloor.value (in.floorDb));
+        noiseValue = noiseDb;
 
         const bool voicedSound = in.active && in.voiced > 0.5 && in.plosive < 0.5;
         if (voicedSound && in.lowLevel >= 0.5)
@@ -273,8 +287,10 @@ public:
             average (levelMed, in.loudnessDb, mediumSeconds, kMediumTauS, aMedium);
             mediumSeconds += dt;
             average (levelSlow, in.loudnessDb, slowSeconds, kSlowTauS, aSlow);
-            average (tilt, normaliseVowel (in.vowelCell, cleanDb (in.brightDb, brightNoise) - in.loudnessDb),
-                     slowSeconds, kSlowTauS, aSlow);
+            const double toneDb = cleanDb (in.brightDb, brightNoise) - in.loudnessDb;
+            measuredNow = true;
+            measuredTilt = toneDb;
+            average (tilt, normaliseVowel (in.vowelCell, toneDb), slowSeconds, kSlowTauS, aSlow);
             slowSeconds += dt;
         }
 
@@ -365,6 +381,11 @@ public:
     /** True once the vowel-nucleus level has been measured (0.25 s of nuclei). */
     [[nodiscard]] bool hasSlowLevel() const noexcept { return slowSeconds >= kSlowWarmupS; }
     [[nodiscard]] double slowLevelReferenceDb() const noexcept { return levelSlowRef; }
+    /** Background level: the phrase floor, or the minimum of the non-periodic frames where that is lower (dB). */
+    [[nodiscard]] double noiseLevelDb() const noexcept { return noiseValue; }
+    /** True if the last sample entered the vowel averages, and its tilt before the vowel normalisation (READ TAKE). */
+    [[nodiscard]] bool measuredVowel() const noexcept { return measuredNow; }
+    [[nodiscard]] double measuredTiltDb() const noexcept { return measuredTilt; }
     /** Tilt reference; the present tilt while there is none yet. */
     [[nodiscard]] double tiltReferenceDb() const noexcept { return tiltRefValid ? tiltRef : tilt; }
     /** Tilt reference to save with a session: NaN unless Learn pinned it. */
@@ -485,6 +506,8 @@ private:
     bool refsValid = false, tiltRefValid = false, pitchRefValid = false, pinned = false, tiltPinned = false;
     double gain = 0.0;
     double effortValue = 0.0, acceptValue = 0.0, deficitValue = 0.0;
+    double noiseValue = -110.0, measuredTilt = 0.0;
+    bool measuredNow = false;
 };
 
 } // namespace zygote::dsp

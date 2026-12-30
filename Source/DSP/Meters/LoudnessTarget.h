@@ -52,6 +52,7 @@ public:
             const double k = weighting[(std::size_t) c].process (frame[c]);
             z += k * k;
         }
+        last = z;
         subSum += z;
         if (++subCount >= subBlockLength)
             return completeSubBlock();
@@ -61,6 +62,8 @@ public:
     /** Gated loudness of the window (NaN until measured). */
     [[nodiscard]] double lufs() const noexcept { return loudness; }
     [[nodiscard]] long long numGatedBlocks() const noexcept { return gatedBlocks; }
+    /** K-weighted power of the last frame, summed over the channels. */
+    [[nodiscard]] double lastPower() const noexcept { return last; }
 
 private:
     bool completeSubBlock() noexcept
@@ -120,6 +123,7 @@ private:
     int subCount = 0, subFilled = 0, subWrite = 0;
     long long gatedBlocks = 0;
     double loudness = std::numeric_limits<double>::quiet_NaN();
+    double last = 0.0;
 };
 
 /** Loudness-target gain, docs/DSP_MATHEMATICS.md section 16.
@@ -168,6 +172,16 @@ public:
         gainDb = 0.0;
         idle = false;
     }
+
+    /** Starts afresh from a gain (the one smart loudness leaves when it is switched off). */
+    void start (double db) noexcept
+    {
+        reset();
+        gainDb = std::clamp (db, -kMaxCutDb, kMaxBoostDb);
+    }
+
+    /** Another gain is in use (a take that was read): this one would go on from there. */
+    void follow (double db) noexcept { gainDb = std::clamp (db, -kMaxCutDb, kMaxBoostDb); }
 
     /** One sample frame of the signal before the gain; returns the gain to apply (dB).
         targetLufs: NaN = off (the gain returns to 0 dB). active: the voice is active. */

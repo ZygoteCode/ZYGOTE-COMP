@@ -10,6 +10,8 @@
 #include "DSP/AVDA/VoiceAnalyzer.h"
 #include "DSP/Core/DelayLine.h"
 #include "DSP/Dynamics/TruePeakLimiter.h"
+#include "DSP/Loudness/NoiseGuard.h"
+#include "DSP/Loudness/SmartLoudness.h"
 #include "DSP/Meters/LoudnessMeter.h"
 #include "DSP/Meters/LoudnessTarget.h"
 #include "DSP/Meters/Telemetry.h"
@@ -17,6 +19,8 @@
 #include "DSP/Spectral/PitchTracker.h"
 #include "DSP/Spectral/ReverbTimeEstimator.h"
 #include "DSP/Spectral/Svf.h"
+#include "DSP/Take/TakeFrame.h"
+#include "DSP/Take/TakePlan.h"
 
 #include <array>
 #include <cstdint>
@@ -77,6 +81,25 @@ public:
     [[nodiscard]] const DistanceCompensator& getDistanceCompensator() const noexcept { return distanceEngine; }
     [[nodiscard]] const SyllableLeveler& getSyllableLeveler() const noexcept { return syllableEngine; }
 
+    /** Smart loudness: the gain at rest this voice had the last time with this loudness target (index), so that the
+        first phrase does not have to be heard before the gain is right. NaN: unknown. Used when the stage starts. */
+    void setKnownDeliveryGain (double restDb, int targetIndex) noexcept
+    {
+        knownDelivery = restDb;
+        knownDeliveryTarget = targetIndex;
+    }
+
+    /** READ TAKE (v0.5, DSP_MATHEMATICS 19). All three on the audio thread, before process().
+        setTransport: the host's timeline at the first sample of the next block (running = false: stopped, or unknown).
+        setTakeQueue: while it is set and the transport runs, one row every 10 ms goes to this queue.
+        setTakePlan: gains of a take already read; they replace the live ones where the same audio plays again. The
+        plan must stay alive until another one (or none) is set. */
+    void setTransport (bool running, std::int64_t hostSample) noexcept;
+    void setTakeQueue (TakeQueue* queue) noexcept;
+    void setTakePlan (const TakePlan* plan) noexcept;
+    /** True while the gains of the plan are in use. */
+    [[nodiscard]] bool isTakeInUse() const noexcept { return takeBlend > 0.5; }
+
     /** Measurement hook (MEASUREMENT_PROTOCOL 4.5/4.7): forces a constant broadband gain
         reduction and disables every adaptive gain so the static audio path can be measured.
         A negative value restores normal operation. Not exposed to the plugin user. */
@@ -112,6 +135,9 @@ private:
     };
 
     void controlTick() noexcept;
+    void startFromTake() noexcept;
+    void captureTake (const double* before, int numChannels, bool usable, double inputPower, double levelDb, double distanceDb,
+                      const PhraseMemory::Output& pm, bool tick) noexcept;
     void updateFilters (bool force) noexcept;
     void applyTargetsToSmoothers() noexcept;
     void snapSmoothers() noexcept;
@@ -220,6 +246,38 @@ private:
     double ePowProc = 0.0, ePowDry = 0.0, matchWeight = 0.0, aMatchPower = 0.0, aMatchGain = 0.0;
     double matchGain = 1.0, matchGainTarget = 1.0, deltaMix = 0.0;
     bool matchWasOn = false;
+
+    // Smart loudness (v0.5, DSP_MATHEMATICS 18): takes the place of the loudness-target gain while the parameter is
+    // above 0, with the noise guard behind it. At 0 neither runs and the path is the one of 0.4.1, bit for bit.
+    TickClock tickClock;
+    SmartLoudness smartLoudness;
+    NoiseGuard noiseGuard;
+    bool smartWasOn = false, guardIdle = true;
+    double knownDelivery = std::numeric_limits<double>::quiet_NaN();
+    int knownDeliveryTarget = 0;
+    DelayLine dUsable; // with lookahead the audio is behind the analysis: its flags are read as many samples late
+
+    // READ TAKE (v0.5, DSP_MATHEMATICS 19).
+    bool hostRuns = false, hostJumped = false;
+    std::int64_t hostSample = 0;                 // of the sample being processed
+    const TakePlan* takePlan = nullptr;
+    TakeTrust takeTrust;
+    double takeBlend = 0.0, aTake = 0.0;         // 0 = live gains, 1 = those of the plan
+    double playedPower = 0.0;                    // of the present tick, against the one that was read
+    int playedSamples = 0;
+    double distanceUsed = 0.0;                   // distance gain on the audio, for the proximity shelf
+    // When a plan comes, goes or is replaced in mid-sound, its gains go on from the ones in use (30 ms).
+    const TakePlan* lastGuide = nullptr;
+    bool lastGuideDistance = false, lastGuideDelivery = false, takeSwapped = false;
+    double distanceStep = 0.0, deliveryStep = 0.0, deliveryUsed = 0.0;
+    TakeQueue* takeQueue = nullptr;
+    EarLoudness takeEar;
+    std::array<KWeightingFilter, kMaxChannels> takeWeighting {};
+    struct TakeSums
+    {
+        int samples = 0, vowel = 0, usable = 0;
+        double inputPower = 0.0, level = 0.0, tilt = 0.0, outputPower = 0.0, outputPeak = 0.0;
+    } takeSums;
 
     double frozenGrDb = -1.0;
     BlockTelemetry block;
