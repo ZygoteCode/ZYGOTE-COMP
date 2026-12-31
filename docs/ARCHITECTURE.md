@@ -120,7 +120,7 @@ dipende dai motori); `Tools/` è aggiunto per il renderer offline.
 | Message thread | parametri, stato, caricamento preset, analisi Auto (lettura statistiche lock-free) | toccare stati DSP direttamente |
 | GUI (timer 30–60 Hz) | legge telemetria atomica, svuota la FIFO dei frame, disegna | chiamare il DSP |
 | Calcolo della ripresa (v0.5, un thread, creato alla prima lettura) | `TakeStore::solve` su una copia | toccare il piano in uso |
-| Prove dell'assistente (v0.5, da 1 a 4 thread a bassa priorità, creati al primo LISTEN) | `AvdaProcessor` propri su una copia dell'ingresso | toccare il processore che suona |
+| Prove dell'assistente (v0.5, da 1 a 3 thread a priorità normale, creati a ogni LISTEN) | `AvdaProcessor` propri su una copia dell'ingresso | toccare il processore che suona |
 
 Passaggi fra thread della v0.5, tutti senza lock per l'audio: le righe della ripresa vanno dal thread audio al thread dei messaggi in una coda
 SPSC; la registrazione dell'assistente è un buffer già allocato a cui il thread audio può solo aggiungere (chi legge si ferma a `written()`);

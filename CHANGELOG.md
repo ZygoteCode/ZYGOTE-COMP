@@ -4,6 +4,15 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.5.1] — 2026-12-31
+
+### Fixed
+- The assistant no longer slows to a crawl on a busy computer. Its trials ran at a low priority, which Windows can leave
+  without any time for tens of seconds while other programs keep every core busy (53 s instead of 5 s in one test). They now
+  run at normal priority, on at most three threads; the audio threads of the host stand far above them.
+
+The sound is that of 0.5.0.
+
 ## [0.5.0] — 2026-12-31
 
 The voice known in advance: a take that is read once, phrases at one loudness, and an assistant that tries settings on the

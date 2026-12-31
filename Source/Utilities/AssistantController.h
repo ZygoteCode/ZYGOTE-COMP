@@ -17,7 +17,7 @@ class ZygoteCompProcessor;
 /** The assistant, plug-in side (docs/USER_MANUAL.md section 11, DSP_MATHEMATICS section 20).
 
     LISTEN: the audio thread keeps 15 s of the voice that passes (nothing is played twice, nothing leaves the computer).
-    Then a few background threads of low priority run some twenty settings of the real engine over it; the plug-in goes on
+    Then a few background threads run some twenty settings of the real engine over it; the plug-in goes on
     working meanwhile. Nothing changes by itself: a proposal is applied when the user chooses it, as one undo step, and
     "Yours" brings back what was set when the trials began. */
 class AssistantController

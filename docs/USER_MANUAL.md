@@ -1,6 +1,6 @@
 # ZYGOTE COMP — Manuale utente
 
-Versione 0.5.0 (31/12/2026). Formato VST3 per Windows (64 bit).
+Versione 0.5.1 (31/12/2026). Formato VST3 per Windows (64 bit).
 
 ## 1. Che cos'è
 ZYGOTE COMP è un processore di dinamica per **voce cantata e parlata**. Oltre a livellare il
@@ -26,7 +26,7 @@ registrazione. Quando la sorgente ha problemi che la dinamica non può riparare,
 mostrerà.
 
 ## 2. Installazione
-0. Versione pronta: scarica `ZYGOTE-COMP-v0.5.0-windows-x64-VST3.zip` dalla pagina Releases di
+0. Versione pronta: scarica `ZYGOTE-COMP-v0.5.1-windows-x64-VST3.zip` dalla pagina Releases di
    https://github.com/ZygoteCode/ZYGOTE-COMP ed estrai la cartella `ZYGOTE COMP.vst3`.
 1. Se compili dai sorgenti, il plugin si trova in
    `build\release\Source\ZygoteComp_artefacts\Release\VST3\ZYGOTE COMP.vst3` (cartella).

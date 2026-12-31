@@ -101,7 +101,7 @@ void TakeController::solve (const dsp::TakeSettings& s)
     answer = nullptr; // and its answer is not wanted any more
     solving.store (true, std::memory_order_release);
     auto copy = std::make_shared<const dsp::TakeStore> (store);
-    worker = std::make_unique<BackgroundThread> (BackgroundThread::Priority::normal, [this, copy, s] {
+    worker = std::make_unique<BackgroundThread> ([this, copy, s] {
         auto plan = copy->solve (s);
         const juce::ScopedLock sl (answerLock);
         answer = std::move (plan);

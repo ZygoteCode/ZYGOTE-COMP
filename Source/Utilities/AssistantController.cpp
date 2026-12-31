@@ -7,8 +7,8 @@ namespace zygote
 {
 namespace
 {
-    // A third of the logical processors, one to four: the host needs the rest.
-    int numThreads() { return juce::jlimit (1, 4, juce::SystemStats::getNumCpus() / 3); }
+    // A third of the logical processors, one to three: the host needs the rest.
+    int numThreads() { return juce::jlimit (1, 3, juce::SystemStats::getNumCpus() / 3); }
 } // namespace
 
 AssistantController::AssistantController (ZygoteCompProcessor& p) : processor (p) {}
@@ -52,7 +52,6 @@ void AssistantController::stop()
     else if (phase == Phase::Trying)
     {
         cancel.store (true);
-        worker->hurry();
         go (Phase::Idle);
     }
 }
@@ -72,8 +71,8 @@ void AssistantController::startTrying()
     succeeded.store (false);
     busy.store (true);
     go (Phase::Trying);
-    worker = std::make_unique<BackgroundThread> (BackgroundThread::Priority::low, [this] {
-        // The trials are shared out among this thread and up to three more.
+    worker = std::make_unique<BackgroundThread> ([this] {
+        // The trials are shared out among this thread and up to two more.
         const bool ok = assistant->run (
             [this] (int count, const std::function<void (int)>& body) {
                 std::atomic<int> next { 0 };
@@ -83,12 +82,8 @@ void AssistantController::startTrying()
                 };
                 std::vector<std::unique_ptr<BackgroundThread>> others;
                 for (int t = 1; t < juce::jmin (count, numThreads()); ++t)
-                    others.push_back (std::make_unique<BackgroundThread> (BackgroundThread::Priority::low, work));
+                    others.push_back (std::make_unique<BackgroundThread> (work));
                 work();
-                for (auto& o : others)
-                    while (! o->waitFor (20))
-                        if (cancel.load())
-                            o->hurry();
             },
             cancel);
         assistant->forgetAudio();

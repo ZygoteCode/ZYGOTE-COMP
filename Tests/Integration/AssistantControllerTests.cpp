@@ -72,11 +72,11 @@ TEST_CASE ("Background threads are waited for, however late they are", "[plugin]
     std::atomic<bool> finished { false };
     const auto begin = juce::Time::getMillisecondCounter();
     {
-        zygote::BackgroundThread t (zygote::BackgroundThread::Priority::low, [&] {
+        const zygote::BackgroundThread t ([&] {
             juce::Thread::sleep (900);
             finished.store (true);
         });
-        REQUIRE_FALSE (t.waitFor (10));
+        REQUIRE_FALSE (finished.load());
     }
     REQUIRE (finished.load());
     REQUIRE (juce::Time::getMillisecondCounter() - begin >= 890);

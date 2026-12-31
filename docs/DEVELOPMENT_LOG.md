@@ -545,3 +545,9 @@ target sul parlato maschile), rotatore di fase (−0,5 dB in media, fino a +1 dB
 
 **Aperti.** Prove d'ascolto; DAW veri; CPU non misurata (scelta del proprietario: niente benchmark finché non li chiede); pesi dei giudici dell'assistente scelti a
 tavolino.
+
+## 2026-12-31 · v0.5.1 · assistente a computer carico
+
+Le prove dell'assistente giravano a priorità bassa. Su Windows quella priorità può restare senza tempo per decine di secondi quando altri programmi tengono occupati tutti
+i core: nella suite, con altre compilazioni in corso, una prova da 5 s ne aveva presi 53, e in un DAW la barra sarebbe parsa bloccata. Ora priorità normale e al massimo tre
+thread; quelli audio dell'host stanno molto più in alto. `BackgroundThread` si semplifica: niente priorità, sempre aspettato, mai ucciso. Suono identico alla 0.5.0.

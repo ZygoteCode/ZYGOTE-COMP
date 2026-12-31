@@ -10,7 +10,7 @@ takes part of the room away again), lowers **breaths**, and delivers to a **loud
 
 ![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.5.png)
 
-> **Status: v0.5.0** (smart loudness, READ TAKE, assistant; with the new functions off it sounds like 0.4.1, bit for bit).
+> **Status: v0.5.1** (smart loudness, READ TAKE, assistant; with the new functions off it sounds like 0.4.1, bit for bit).
 > The engine is verified by 179 automated tests, by measurements on labelled
 > synthetic vocal material (synthetic voice, first-order room and microphone model) and, for distance
 > compensation, on real voices (20 singers, amateur songs, 20 speakers). Since 0.4 it is also **measured
@@ -225,7 +225,7 @@ The spread of phrases is measured with the same loudness formula the law works w
 no listening test yet.
 
 **The assistant** (page ASSISTANT) keeps 15 s of the voice as it passes and runs the engine itself over it with some twenty settings, on a
-few low-priority threads, while the plug-in goes on working. Each run is judged by what it did: how uneven the voice still is, how much
+few background threads, while the plug-in goes on working. Each run is judged by what it did: how uneven the voice still is, how much
 the gain is heard moving by itself, how far the background came up, how dense the result is. A click on a card sets a proposal,
 as one undo step and at the loudness you have now, so you compare by ear and not by level; YOURS brings your settings back. It also
 says in plain words what it heard: phrases, background, breaths, pops, sibilants, distance, room, clipping. On sixteen
@@ -392,7 +392,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.5.0-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.5.1-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
