@@ -856,3 +856,36 @@ livello. Misure nostre su VocalSet, vocadito e PTDB-TUG (DSP_MATHEMATICS §12.9,
 **Scelte del progetto (v0.3.1):** livello atteso dalla melodia con pendenza imparata; inclinazione fra
 3–8 kHz e livello pesato K; riferimenti mossi solo da prove sostenute; rumore stimato sui soli tratti non
 periodici; stesse costanti per parlato e canto.
+
+### 8.6 Sesto ciclo (v0.5): la loudness di una voce sola, e quando un guadagno si sente
+Domanda: come portare le frasi alla stessa loudness senza che si senta il guadagno che si muove.
+
+- **Loudness.** La legge di base è nota dagli anni Cinquanta: somma delle eccitazioni compresse per banda (Stevens, Zwicker, Moore e
+  Glasberg; ISO 532-1 e 532-2). BS.1770 misura solo energia pesata K, e su voci diverse sbaglia proprio di quanto è varia la loro
+  distribuzione in frequenza. Scritta con esponente 1/3 su bande larghe, la legge diventa *livello pesato K + 20 log del numero
+  effettivo di bande* (numero di Hill, entropia di Rényi dello spettro): due righe di algebra che non abbiamo trovato scritte altrove.
+- **Gradini di livello sulla voce.** Differenza appena percepibile di un incremento a banda larga: 2,0 dB su frasi (interquartile 1,5–2,7;
+  Caswell-Midwinter e Whitmer 2019, doi 10.1177/2331216519886684), 1,5 dB su rumore con lo spettro del parlato (stessi autori, doi
+  10.1177/2331216518820220), in ascoltatori con ipoacusia. Una modulazione propria del suono nasconde un incremento (Gallun e
+  Hafter 2006, doi 10.1121/1.2200136). Da qui il prezzo di §18.4: 1,3 dB in un suono fermo, di più quando la voce si muove da sé.
+- **Rampe lente.** La soglia di una rampa cresce appena con la durata, circa come la radice quinta (da 1,6 dB in 100 ms a 5 dB in 50 s;
+  Simpson e Reiss 2013, doi 10.1371/journal.pone.0057497). Un prezzo proporzionale alla *strada percorsa* $|\Delta g|$ descrive questo molto meglio
+  di un prezzo quadratico sulla velocità: è la ragione della variazione totale in §18.2.
+- **Il livello della voce** fluttua circa come $1/f$ (Voss e Clarke 1975, Nature 258, 317): un movimento lento e uno veloce sono nascosti in
+  misura simile.
+- **Sfondo.** Il rumore sotto il parlato diventa appena percepibile intorno a 40 dB di rapporto (arXiv 2004.05502); ITU-T P.1110 ammette +2 / −5 dB
+  di scostamento del rumore di fondo. La guardia di §18.5 tiene 50 dB.
+- **Matematica.** Minimo di una somma convessa più variazione totale: programmazione dinamica esatta in tempo lineare (Johnson 2013, *A dynamic
+  programming algorithm for the fused lasso*, JCGS 22(2), doi 10.1080/10618600.2012.681238). La versione che non conosce il futuro
+  (Lin, Wierman, Andrew e Thereska 2011) ha garanzie nel caso peggiore, ma una voce non è un avversario: provata, e scartata per un filtro
+  di Kalman (§18.6). Il guadagno di un compressore come inferenza bayesiana si trova in van de Laar e de Vries 2016 (arXiv 1602.01345).
+- **Lavori vicini.** ADRO per apparecchi acustici: "se le regole non sono violate il guadagno non cambia" (Blamey 2005, doi
+  10.1155/ASP.2005.3026); le finestre di livello degli AGC radiofonici; i livellatori automatici dei mixer (Perez-Gonzalez e Reiss 2009).
+  Hanno una finestra o un attrito costante; non abbiamo trovato un guadagno audio calcolato come minimo di *errore di loudness più
+  movimento pagato per quanto si sente*. Non averlo trovato non prova che non esista.
+- **Quanto si può sapere dal vivo.** Misure nostre su 31 riprese: correlazione fra una frase e la precedente 0,24; il livello di una frase si
+  conosce entro 3,8 dB dopo 0,2 s di vocali ed entro 1,8 dopo 2 s. Un livellatore dal vivo, qualunque sia, parte da qui.
+
+**Scelte del progetto (v0.5):** loudness a otto bande con esponente 1/3; percepibilità continua come prezzo di ogni movimento; soluzione
+esatta sulla ripresa letta, credenza e corridoio dal vivo; un guadagno solo per frase e consegna; assistente che prova e misura invece di
+applicare regole. Formule in DSP_MATHEMATICS §18–20.

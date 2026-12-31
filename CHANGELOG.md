@@ -4,6 +4,37 @@ All notable changes to ZYGOTE COMP are documented here. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0 the software is in initial
 development and parameters or presets may still change.
 
+## [0.5.0] — 2026-12-31
+
+The voice known in advance: a take that is read once, phrases at one loudness, and an assistant that tries settings on the
+real engine and measures them. With the new functions off the sound is that of 0.4.1, bit for bit.
+
+### Added
+- **READ TAKE** (page TAKE). Play the take once: from then on the gains of LOUDNESS, of the loudness target and of DISTANCE are worked
+  out over the whole take, right from the first syllable. The gain is the exact minimum of loudness error plus audible movement.
+  Read on the host's timeline, drawn on the page, saved with the session (compressed), worked out again when a control changes,
+  read again only where it is played again, left as soon as other audio plays there. USE TAKE compares it with live work.
+- **LOUDNESS** (main row): brings the phrases to one loudness as the ear hears it (energy times spectral diversity, eight wide bands).
+  One gain for phrases and target; it moves only when that is worth more than being heard. The percentage is the share of every
+  difference that is taken away. Off by default.
+- **NOISE GUARD** (page DELIVERY): with LOUDNESS on, takes back in the pauses the gain that would lift the background.
+- **Assistant** (page ASSISTANT): LISTEN keeps 15 s of the voice, some twenty settings are run through the real engine in the
+  background, and up to three proposals (NATURAL, EVEN, FORWARD) appear next to YOURS with what each one measured. One click sets one,
+  at the present loudness, as one undo step. It also says what it heard. No neural network, nothing leaves the computer.
+- **Eight presets** in a new category, *Smart Loudness and Take* (157 in all). The 149 older ones are unchanged.
+- `zygote_render`: `--take` renders with the gains of the take read first, `--read key=value`, `--timeline`.
+
+### Changed
+- With LOUDNESS above 0 % the loudness target is reached at the first words instead of after many seconds; the gain at rest is
+  remembered with the session, so the next playback starts from it.
+- The page tabs are narrower (six pages); the dynamics view also draws the loudness gain.
+
+### Notes
+- Live, LOUDNESS changes the differences between phrases only a little: nobody knows how loud a phrase will be before hearing
+  it. READ TAKE is the function for that. An earlier live version, never released, made voices behind a compressor less even
+  and was replaced (DSP_MATHEMATICS 18.6).
+- CPU was not measured for this version. No listening tests yet.
+
 ## [0.4.1] — 2026-12-30
 
 The same sound as 0.4.0 with less CPU.

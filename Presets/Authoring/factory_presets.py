@@ -11,6 +11,9 @@ engines (table V02 below: on where the source benefits, off where they would wor
 intent, e.g. multi-voice buses, character presets, fixed-distance headsets); a new category,
 "Syllable and Distance", showcases the two engines. Presets never set the lookahead.
 
+v0.5: a new category, "Smart Loudness and Take", for LOUDNESS (0 % in every other preset, which stay as they were, file by
+file) and for takes read with READ TAKE.
+
 Run:  .venv\\Scripts\\python.exe Presets\\Authoring\\factory_presets.py
 """
 from __future__ import annotations
@@ -616,6 +619,41 @@ add("Home Office Call", DR, "Broadcast", dict(threshold=-28.0, room=0.3, breath=
     "Video calls, remote podcast guests.", "Less boxy room sound, quieter breaths, steadier level.",
     "Cannot repair codec artefacts or clipped recordings.")
 
+# v0.5: smart loudness. Live it helps a little; with READ TAKE it knows every phrase in advance.
+SL = "Smart Loudness and Take"
+add("Read Take Lead Vocal", SL, "Singing", dict(threshold=-24.0, loudness=1.0, breath=4.0),
+    "Every phrase of a sung take at one loudness, with a light compressor in front. Made for READ TAKE (page TAKE).",
+    "A lead vocal recorded in one take or already comped.", "Soft and loud phrases sit at the same place in the mix from the first word; the shape of each phrase stays.",
+    "Live, without READ TAKE, the gain can only follow what it has heard so far and does much less.")
+add("Read Take Narration", SL, "Natural", dict(threshold=-28.0, loudness=0.9, breath=5.0, syllable=0.15),
+    "Long-form reading levelled phrase by phrase instead of compressed. Made for READ TAKE.",
+    "Audiobook, documentary and e-learning narration.", "An even read that still sounds uncompressed, with softer breaths.",
+    "Whispered passages are brought up too: lower LOUDNESS if they should stay soft.")
+add("Read Take Podcast -16 LUFS", SL, "Studio", dict(threshold=-28.0, loudness=1.0, breath=6.0, loudnessTarget="-16 LUFS"),
+    "A finished podcast voice: one loudness for every phrase and -16 LUFS from the first second. Made for READ TAKE; turn TRUE PEAK on.",
+    "Podcast hosts and guests, one voice per track.", "-16 LUFS integrated, within about 0.2 LU on a take that was read.",
+    "On a mono file -16 LUFS plays 3 dB louder than on a stereo one: use -19 LUFS there.")
+add("Read Take Streaming -14 LUFS", SL, "Broadcast", dict(threshold=-30.0, loudness=1.0, breath=5.0, loudnessTarget="-14 LUFS"),
+    "Voice-over at -14 LUFS with every sentence at the same loudness. Made for READ TAKE; turn TRUE PEAK on.",
+    "Voice-over for online video.", "Dense, steady -14 LUFS voice whose first word is already in place.",
+    "At this loudness the limiter works on dynamic voices; lower the peaks with PEAK CEILING if it is heard.")
+add("Read Take Loud and Soft Talkers", SL, "Studio", dict(threshold=-28.0, loudness=1.0, distance=0.6, distanceGuard=0.6, syllable=0.25),
+    "An interview in which some answers are close and some far away, or some spoken up and some mumbled. Made for READ TAKE.",
+    "Interviews and panels on one track.", "Distant and soft answers come up from their first syllable; the background is held back in the pauses.",
+    "Two people talking at the same time are levelled as one voice.")
+add("Phrase Rider", SL, "Natural", dict(threshold=0.0, ratio=1.0, peakCeiling=30.0, deEss=0.0, plosiveCut=0.0, loudness=1.0, amount=1.0),
+    "No compression at all: only a gain that rides the phrases, as an engineer would with a fader. Best with READ TAKE.",
+    "Voices that should keep all their dynamics inside the phrase.", "Phrases at one loudness, every syllable as it was sung.",
+    "Peaks are not controlled: use TRUE PEAK or a compressor after it.")
+add("Half the Differences", SL, "Studio", dict(threshold=-26.0, loudness=0.5),
+    "Takes away half of the loudness differences between phrases and leaves the other half to the performer.",
+    "Expressive singing and storytelling.", "The arc of the performance stays, its extremes come closer.",
+    "Live the effect is small; READ TAKE shows it in full.")
+add("Quiet Background Leveler", SL, "Intimate", dict(threshold=-30.0, lift=0.0, loudness=1.0, breath=8.0, noiseGuard=1.0),
+    "Lifts soft phrases without lifting the room: the noise guard takes the added gain back where nobody speaks.",
+    "Voices recorded with an audible fan, computer or street behind them.", "Even phrases over a background that does not breathe up and down.",
+    "It does not remove noise: what is under the voice while it speaks stays there.")
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
@@ -642,11 +680,13 @@ def main() -> None:
                 if params[key] > 0.0]
         new_engine = category == SD or name in V02 or any(params[k] > 0.0 for k in ("syllable", "distance"))
         v03 = category == DR or params["breath"] > 0.0 or params["room"] > 0.0 or params["loudnessTarget"] != "Off"
-        if uses and category != SD:
+        if category == SL:
+            params.setdefault("noiseGuard", 1.0)
+        if uses and category not in (SD, SL):
             desc = desc + " Also uses " + " and ".join(uses) + " (v0.2)."
         doc = {"schema": "zygote-comp-preset", "schemaVersion": 1, "name": name, "category": category,
                "description": desc, "intendedSource": source, "intendedResult": result, "limitations": limits,
-               "author": "ZYGOTE COMP Factory", "version": "1.2.0" if v03 else ("1.1.0" if new_engine else "1.0.0"),
+               "author": "ZYGOTE COMP Factory", "version": "1.3.0" if category == SL else "1.2.0" if v03 else ("1.1.0" if new_engine else "1.0.0"),
                "parameters": dict(sorted(params.items()))}
         folder = OUT / slug(category)
         folder.mkdir(parents=True, exist_ok=True)

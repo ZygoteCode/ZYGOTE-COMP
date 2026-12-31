@@ -5,11 +5,13 @@ Deterministic DSP that treats sibilants, plosive pops, consonant onsets, breaths
 differently from the vowels it levels, brings **strong and weak syllables to one level**, brings
 **a voice that moved away from the microphone back to the level of the close voice** (and, since 0.3,
 takes part of the room away again), lowers **breaths**, and delivers to a **loudness target** under a
-**true-peak ceiling**.
+**true-peak ceiling**. Since 0.5 it can **read a take once and then level it knowing every phrase in advance**, and an
+**assistant** listens to 15 seconds of the voice and proposes settings it has measured.
 
-![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.4.png)
+![ZYGOTE COMP user interface](docs/images/zygote_comp_ui_v0.5.png)
 
-> **Status: v0.4.1** (the sound of 0.4.0, bit for bit, with 16 % less CPU in the default settings). The engine is verified by 142 automated tests, by measurements on labelled
+> **Status: v0.5.0** (smart loudness, READ TAKE, assistant; with the new functions off it sounds like 0.4.1, bit for bit).
+> The engine is verified by 179 automated tests, by measurements on labelled
 > synthetic vocal material (synthetic voice, first-order room and microphone model) and, for distance
 > compensation, on real voices (20 singers, amateur songs, 20 speakers). Since 0.4 it is also **measured
 > against the commercial plug-ins installed on the development machine** (seven vocal compressors, two
@@ -48,7 +50,15 @@ machine-learning dependency.
 
 ## Highlights
 
-- **New in 0.4**: undo / redo, A/B compare, **DELTA** (hear only what the processing changes),
+- **New in 0.5**
+  - **READ TAKE**: play the take once and every phrase is known in advance. The gains of loudness, target and distance are right
+    from the first syllable and move where it is least heard. On 12 real takes the differences between phrases go from 4.6 dB
+    (0.4.1) to 0.9 dB.
+  - **LOUDNESS**: phrases brought to one loudness, as the ear hears it, by a single gain that moves only when that is worth
+    more than being heard. A **noise guard** keeps the background where it was.
+  - **Assistant**: press LISTEN, play 15 s of the voice. It tries some twenty settings on the real engine, measures each
+    one, and proposes up to three (Natural, Even, Forward) next to your own, all at the same loudness. No neural network.
+- **From 0.4**: undo / redo, A/B compare, **DELTA** (hear only what the processing changes),
   **MATCH** (bypass at the processed loudness), an **external side-chain**, a loudness target that closes
   the loop around the true-peak limiter (within 0.2 LU), faster distance compensation in speech, breath
   control that leaves fricatives alone, and AUTO for Syllable and Distance.
@@ -83,7 +93,7 @@ machine-learning dependency.
   hysteresis, never touching a control you have moved yourself.
 - **Optional circuit-inspired colour** (FET-inspired, transformer-inspired), off by default and
   bit-exact when off.
-- **149 authored factory presets** in 10 categories, plus user presets and favourites.
+- **157 authored factory presets** in 11 categories, plus user presets and favourites.
 - **Clear metering**: input/output/gain-reduction meters and a scrolling view that shows each
   engine's contribution separately, including syllable and distance gains.
 - **Real-time safe**: no allocations, locks or file access on the audio thread (enforced by tests,
@@ -179,7 +189,56 @@ window and moves the gain slowly, holding it in pauses and breaths. The true-pea
 on a 4x grid with parabolic refinement and a near-Nyquist guard, applies a lookahead hold, and adds
 about 2.3 ms of latency (reported to the host); it passes the signal bit-exactly while not reducing.
 
+## Smart loudness, READ TAKE and the assistant (new in 0.5)
+
+**The question.** A leveler is asked for two opposite things: bring the voice to its place, and do not be heard moving. ZYGOTE COMP
+writes both in the same currency. The *loudness* of a moment is measured as the ear has it: K-weighted energy in eight wide
+bands, compressed and summed, which is the level a BS.1770 meter reads plus 20 log of *how many bands really sound* (the
+entropy of the spectrum). The *price* of moving the gain is how well the movement would be heard at that instant: high inside a
+held vowel, close to nothing while the voice attacks or between words. No events, segments or classes: two continuous functions.
+
+**READ TAKE.** The take is measured once while the host plays it (normal speed or an export). Then the gain is the *exact* minimum of
+loudness error plus audible movement over the whole take, found by dynamic programming, and one constant brings the whole to
+the target through a model of the limiter. Distance compensation reads the same take with averages over whole passages. The
+result is tied to the host's timeline, saved with the session, worked out again in a moment when a control changes, and left
+as soon as other audio plays there. The mathematics is known (total variation, dynamic programming); we have not found it
+applied this way to an audio gain.
+
+**Live** the future is missing, and the level of a phrase that has just begun can only be guessed: within 4 dB after 0.2 s, within
+2 dB after 2 s, while the phrase before says almost nothing. The live stage keeps such a guess and its doubt (a Kalman filter)
+and lets the gain follow it inside a corridor as wide as a movement would be heard. It does little to the differences between
+phrases, and says so; what it brings live is the right level almost at once instead of after many seconds.
+
+Measured on 12 real takes (singing and speech), Studio mode, target −16 LUFS, true peak on, first 45 s:
+
+| | spread of the phrases, dB (median) | first phrase off, dB | integrated loudness, LUFS (median, worst error) | gain moved inside vowels, dB/min | background against the voice, dB |
+|---|---|---|---|---|---|
+| 0.4.1 (LOUDNESS 0 %) | 4.6 | 8.7 | −16.07, 3.22 LU | 42 | +1.1 |
+| LOUDNESS 100 %, live | 2.3 | 4.9 | −15.94, 2.29 LU | 38 | −2.7 |
+| READ TAKE, LOUDNESS 0 % | 2.5 | 1.9 | −15.99, 0.17 LU | 0 | +0.8 |
+| READ TAKE, LOUDNESS 100 % | **0.9** | **0.5** | −15.99, 0.17 LU | 0 | −1.5 |
+
+Live and without a target, from the fifth second on, that is the effect on the phrases alone: 2.59 → 2.37 dB behind the Studio mode, closer in 12 takes of
+12; 1.58 → 1.45 dB behind a firmer compressor, farther apart in none. ([M14 report](Analysis/Reports/M14_REPORT.md))
+
+The spread of phrases is measured with the same loudness formula the law works with, so part of the advantage is in the measure;
+no listening test yet.
+
+**The assistant** (page ASSISTANT) keeps 15 s of the voice as it passes and runs the engine itself over it with some twenty settings, on a
+few low-priority threads, while the plug-in goes on working. Each run is judged by what it did: how uneven the voice still is, how much
+the gain is heard moving by itself, how far the background came up, how dense the result is. A click on a card sets a proposal,
+as one undo step and at the loudness you have now, so you compare by ear and not by level; YOURS brings your settings back. It also
+says in plain words what it heard: phrases, background, breaths, pops, sibilants, distance, room, clipping. On sixteen
+voices it was not made with, measured on the part of each take it had not heard, the loudness wanders by 3.7 dB untouched and by 2.6, 2.1 and 1.8 dB
+with Natural, Even and Forward. Under its own judges Natural and Forward do better than the rules of AUTO (cost 12.5 against 14.2 and 17.5 against
+18.3) and Even as well (9.0 both). Fitting the amount to the voice, instead of using the same for everybody, gains little on average: 15 s are not
+much to go by. The judges are a design choice, so this says that what it finds holds beyond what it heard, not that it sounds better.
+
+![The assistant](docs/images/zygote_comp_assistant_v0.5.png)
+
 ## Measured against commercial plug-ins (M13)
+
+*Measured with 0.4.0; not repeated with 0.5.*
 
 `Tools/BenchHost` renders the same files through every installed VST3 plug-in without a user interface
 (latency removed, settings read back at the end of each render: one product rewrites its own settings
@@ -333,7 +392,7 @@ tests and real recordings are the next validation step.*
 
 ## Installation (Windows)
 
-1. Download `ZYGOTE-COMP-v0.4.1-windows-x64-VST3.zip` from
+1. Download `ZYGOTE-COMP-v0.5.0-windows-x64-VST3.zip` from
    [Releases](https://github.com/ZygoteCode/ZYGOTE-COMP/releases).
 2. Extract it and copy the whole **`ZYGOTE COMP.vst3`** folder to
    `C:\Program Files\Common Files\VST3\` (administrator rights required).
@@ -348,7 +407,8 @@ Reduction, the loudness target and TRUE PEAK off. A distance reference learned w
 keeps its level; its timbre is measured differently since 0.3.1 and is learned again from the close
 voice. Sessions from 0.3 open in 0.4 with the new monitoring switches off, the external key off and A
 and B equal; with AUTO on they keep the 0.3 AUTO behaviour. The speech modes and speech presets now
-start from a 0.5 s Distance Response; saved sessions keep their own value.
+start from a 0.5 s Distance Response; saved sessions keep their own value. Sessions from 0.4 open in 0.5 with LOUDNESS at 0 %
+and no take read: they sound as they did, bit for bit.
 
 ## Quick start
 
@@ -361,6 +421,9 @@ start from a 0.5 s Distance Response; saved sessions keep their own value.
    **Distance** (and press **LEARN CLOSE** while they are close). For the best syllable leveling set
    **LOOKAHEAD** to 20–40 ms.
 6. Match levels with **Output**, or enable **AUTO GAIN** for loudness-matched comparisons.
+
+**The short way (0.5):** page **ASSISTANT**, press **LISTEN**, play the voice, click one of the proposals. Then page **TAKE**, press
+**READ TAKE** and play the take once from start to end.
 
 Or enable **AUTO**, play 10–20 seconds of voice, and let it propose threshold, ratio, de-essing,
 pop protection, lift and sidechain filtering.
@@ -390,6 +453,10 @@ pop protection, lift and sidechain filtering.
 | **Distance** | fraction of a distance-caused level drop that is restored |
 | Max Gain / Response / Effort Guard / Proximity | gain limit, reaction time, protection of deliberate dynamics, low-end restoration |
 | LEARN CLOSE / AUTO REFERENCE | fix the close reference now / return to automatic tracking |
+| **Loudness** (0.5) | share of every loudness difference between phrases that is taken away; 0 % is off |
+| **READ TAKE** / CLEAR / USE TAKE (0.5) | read the take once while the host plays it; forget it; use its gains or work live (TAKE page) |
+| **LISTEN** and the cards YOURS, NATURAL, EVEN, FORWARD (0.5) | the assistant (ASSISTANT page) |
+| **Noise Guard** (0.5) | with LOUDNESS on, takes back in the pauses the gain that would lift the background (DELIVERY page) |
 | Lookahead | Off (zero latency) or 5–40 ms, reported to the host |
 | **Breath** | lowers breaths by up to 20 dB (DYNAMICS page) |
 | **Room** | late-reverberation reduction (DISTANCE page; needs LOOKAHEAD 20 ms or more) |
@@ -427,13 +494,14 @@ by an older version keeps the older behaviour until AUTO is switched on again.
 
 ## Presets
 
-149 factory presets in ten categories: Spoken Voice, Singing, Microphone and Recording, Dynamic
+157 factory presets in eleven categories: Spoken Voice, Singing, Microphone and Recording, Dynamic
 Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility, **Syllable and
 Distance** (Even Syllables, Strong Syllables Down, Weak Syllables Up, Distance Rescue, Moving
 Presenter, Lean-Back Podcast Guest, ...) and, new in 0.3, **Delivery and Room** (Podcast Delivery −16
 LUFS, Podcast Mono File −19 LUFS, Streaming Voice −14 LUFS, Broadcast R128 −23 LUFS, Breath Tamer,
 Audiobook Breath Control, Singer Breath Softener, Roomy Interview Rescue, Lecture Hall Voice, Home
-Office Call). In 0.2 every existing preset received an explicit setting for the two 0.2 engines (on
+Office Call) and, new in 0.5, **Smart Loudness and Take** (Read Take Lead Vocal, Read Take Narration, Read Take Podcast −16 LUFS,
+Phrase Rider, Quiet Background Leveler, ...); the 149 older presets are unchanged. In 0.2 every existing preset received an explicit setting for the two 0.2 engines (on
 where the source benefits, off for multi-voice buses, character presets, fixed-distance headsets and
 phone audio); 0.3 leaves existing presets unchanged. Presets never switch LOOKAHEAD or TRUE PEAK (both
 change latency): turn TRUE PEAK on yourself with a loudness target, and use LOOKAHEAD 20 ms or more
@@ -454,8 +522,8 @@ bit-for-bit reproducibility).
 | Latency | 0 samples by default; with lookahead `round(ms × fs / 1000)` samples (e.g. 960 at 48 kHz for 20 ms), reported to the host |
 | Channels | mono → mono, stereo → stereo (linked gain); optional mono or stereo side-chain input (EXT KEY) |
 | Sample rates | 44.1, 48, 88.2, 96, 176.4, 192 kHz |
-| Parameters | 47 (state version 4; older sessions are migrated) |
-| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); 0.4.0 the same within the noise of interleaved runs ([PERF_v0.4.0](Analysis/Reports/PERF_v0.4.0.md)); 0.4.1 with the default settings −16 % (3550 → 2980 processor cycles per stereo sample at 48 kHz); room reduction and true peak cost only while on |
+| Parameters | 50 (state version 5; older sessions are migrated) |
+| CPU (worst case: every engine and stage, 20 ms lookahead, stereo, one core of the development machine) | ~6.2–7.2 % at 44.1/48 kHz, ~11–13 % at 96 kHz, ~19–23 % at 192 kHz ([PERF_v0.3.1](Analysis/Reports/PERF_v0.3.1.md)); 0.4.0 the same within the noise of interleaved runs ([PERF_v0.4.0](Analysis/Reports/PERF_v0.4.0.md)); 0.4.1 with the default settings −16 % (3550 → 2980 processor cycles per stereo sample at 48 kHz); 0.5.0 not measured (LOUDNESS adds an FFT of 1024 points every 10 ms while it is on); room reduction and true peak cost only while on |
 | Loudness | ITU-R BS.1770-4 / EBU R128 meter (EBU Tech 3341 / 3342 cases pass), targets −23 / −19 / −16 / −14 LUFS, true-peak ceiling −9…0 dBTP |
 | Real-time safety | no allocation, locks or I/O on the audio thread; denormals flushed |
 
@@ -474,13 +542,13 @@ Options: `-Config Debug`, `-Target <name>`, `-NoTests`, `-Clean`. Artifacts:
 
 ## Testing and measurement
 
-- **134 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
+- **179 automated tests** (Catch2): DSP primitives against analytic responses, baselines, AVDA
   invariants (bit-exact transparency at Amount 0, zero allocations, block-size invariance,
   stability on silence/DC/square waves/NaN), syllable equalisation, distance versus effort, pitch
   and formant tracking, breath control, room reduction and reverberation-time estimation, BS.1770
   meter (EBU Tech 3341 / 3342), true-peak limiter against a 32x reference, loudness target, noise
   margins, lookahead latency and exact delays, session migration, plug-in integration, preset
-  regression, AUTO, and **hosting of the built VST3** through JUCE's VST3 host implementation.
+  regression, AUTO, smart loudness (the whole-take law against brute force), read takes on a host timeline, the assistant, and **hosting of the built VST3** through JUCE's VST3 host implementation.
 - **Python measurement harness** driving the production DSP through the offline renderer
   `zygote_render`:
 
@@ -491,12 +559,15 @@ uv venv .venv --python 3.11; uv pip install --python .venv\Scripts\python.exe nu
 .venv\Scripts\python.exe Analysis\Python\run_m10_syllable_distance.py   # syllables, distance, effort
 .venv\Scripts\python.exe Analysis\Python\run_m11_v03.py                 # breath, room, delivery loudness
 .venv\Scripts\python.exe Analysis\Python\run_m12_real_voices.py         # distance on real voices
+.venv\Scripts\python.exe Analysis\Python\run_m14_loudness.py            # smart loudness, READ TAKE, assistant
 ```
 
-- Real-voice studies (`run_m12_real_voices.py`, `run_vocalset_effort.py`, `run_vocalset_guard.py`) read
-  local copies of VocalSet and vocadito (CC BY 4.0) and PTDB-TUG (ODbL 1.0), which are never committed.
+- Real-voice studies (`run_m12_real_voices.py`, `run_m14_loudness.py`, `run_vocalset_effort.py`, `run_vocalset_guard.py`) read
+  local copies of VocalSet and vocadito (CC BY 4.0), PTDB-TUG (ODbL 1.0), the songs of Dai, Mauch and Dixon (2015) and AVID (CC BY 4.0),
+  which are never committed.
 
-- Tools: `zygote_perf` (CPU cost), `zygote_ui_snapshot` (renders the editor to PNG without a host).
+- Tools: `zygote_perf` (CPU cost), `zygote_ui_snapshot` (renders the editor to PNG without a host), `zygote_assistant_exam` (what the
+  assistant chooses on 15 s of a voice, judged on the rest).
 
 ## Project structure
 
@@ -522,6 +593,11 @@ research of 0.2), [DSP mathematics](docs/DSP_MATHEMATICS.md), [architecture](doc
 
 ## Known limitations
 
+- Smart loudness is measured on real voices but not yet heard by listeners. Live, it changes the differences between phrases only a
+  little (the level of a phrase is known after it has been heard): READ TAKE is the function for that. READ TAKE needs a host that
+  reports its timeline, and reads at playback speed.
+- The assistant judges with four measures whose weights are a design choice, not the result of listening tests. It knows no
+  style and does not hear timbre or the rest of the mix, and 15 s are not a whole song.
 - Except for distance compensation, everything is tuned and measured on synthetic material; listening
   tests are pending. The real-voice measurements of distance use simulated distances and, for speech,
   simulated effort. A first check on five real talkers who read normally and then softly suggests that

@@ -59,6 +59,12 @@ bypass) legge copie ritardate di D campioni mentre l'analisi lavora sul segnale 
 richieste di riduzione passano per H_D (massimo scorrevole + media mobile, DSP_MATHEMATICS §13). La
 latenza è riportata all'host; D = 0 è il percorso a latenza zero, identico a v0.1.
 
+**Loudness, READ TAKE e assistente (v0.5).** Un solo stadio alla fine della catena, davanti al limitatore true peak: con LOUDNESS a 0 % è il
+guadagno di target della 0.3–0.4 (`LoudnessTarget`), sopra 0 % è `SmartLoudness` (frasi e target insieme) seguito dalla guardia del
+rumore. Con una ripresa letta e il trasporto dell'host in moto, i guadagni di distanza e di consegna arrivano dal piano (`TakePlan`)
+invece che dai motori dal vivo, con un passaggio di 30 ms; i motori dal vivo continuano ad ascoltare e riprendono da lì dove il piano
+finisce. L'assistente non è nel percorso audio: copia l'ingresso mentre passa e lavora altrove su processori propri.
+
 ## 3. Moduli software
 
 | Target CMake | Tipo | Contenuto | Dipende da |
@@ -89,6 +95,9 @@ ZYGOTE-COMP/
       Detectors/            pavimento di rumore, attività, sibilanti, plosive, articolazione
       AVDA/                 motori A–I, Breath (v0.3), strategie dei modi, processore AVDA
       Meters/               telemetria, misuratore BS.1770 / R128, target di loudness (v0.3)
+      Loudness/             loudness dell'orecchio, legge d'attrito, credenza sulla frase, stadio dal vivo, guardia (v0.5)
+      Take/                 READ TAKE: righe, coda, ripresa, calcolo dei guadagni, archivio (v0.5)
+      Assistant/            cattura della voce e ricerca delle regolazioni sul motore vero (v0.5)
       CircuitModels/        colorazione opzionale (Milestone 4)
       Meters/               telemetria per l'interfaccia
     PluginProcessor/  PluginEditor/  Parameters/  Presets/  UI/  Utilities/
@@ -110,6 +119,13 @@ dipende dai motori); `Tools/` è aggiunto per il renderer offline.
 | Audio (callback host) | legge parametri atomici, `AvdaProcessor::process`, scrive telemetria atomica e frame su FIFO SPSC | allocare, bloccare mutex, I/O su disco/rete, log, eccezioni |
 | Message thread | parametri, stato, caricamento preset, analisi Auto (lettura statistiche lock-free) | toccare stati DSP direttamente |
 | GUI (timer 30–60 Hz) | legge telemetria atomica, svuota la FIFO dei frame, disegna | chiamare il DSP |
+| Calcolo della ripresa (v0.5, un thread, creato alla prima lettura) | `TakeStore::solve` su una copia | toccare il piano in uso |
+| Prove dell'assistente (v0.5, da 1 a 4 thread a bassa priorità, creati al primo LISTEN) | `AvdaProcessor` propri su una copia dell'ingresso | toccare il processore che suona |
+
+Passaggi fra thread della v0.5, tutti senza lock per l'audio: le righe della ripresa vanno dal thread audio al thread dei messaggi in una coda
+SPSC; la registrazione dell'assistente è un buffer già allocato a cui il thread audio può solo aggiungere (chi legge si ferma a `written()`);
+piano e registrazione si scambiano per puntatore, e il thread audio dichiara quale tiene **prima** di usarlo, rileggendo subito dopo se è ancora
+quello giusto (*hazard pointer*): il thread dei messaggi non cancella mai ciò che è dichiarato.
 
 Regole: tutta la memoria è allocata in `prepare()`; nessun dispatch virtuale per campione (i
 motori sono classi concrete chiamate direttamente); FTZ/DAZ attivi nel callback; ogni blocco di
@@ -131,6 +147,9 @@ diversi (test di invarianza alla partizione dei blocchi). Un test intercetta `op
 - 39 parametri (v0.2): i 14 nuovi hanno version hint 2 nel `juce::ParameterID`. La latenza segue il
   parametro Lookahead: il thread audio pubblica il valore in uso, il thread dei messaggi chiama
   `setLatencySamples`.
+- v0.5: 50 parametri. I tre nuovi (`loudness`, `noiseGuard`, `useTake`) hanno version hint 5; `useTake` non entra nei preset né in A/B.
+  `stateVersion` 5 aggiunge il nodo `Take` (la ripresa letta, compressa) e il guadagno di riposo dell'ultima volta. Una sessione più vecchia si
+  apre con LOUDNESS a 0 %: suono identico alla 0.4.1.
 - Parametri continui lisciati nel DSP a frequenza di controllo (30–50 ms) per evitare zipper noise.
 
 ## 7. Preset
@@ -176,6 +195,9 @@ Nessun lock condiviso fra audio e GUI.
 | ADR-009 | Harness Python che pilota un renderer C++ | i numeri dei report vengono dal codice di produzione | reimplementare il DSP in Python |
 | ADR-010 | Nessun ML nel motore | requisito; spiegabilità | classificatori appresi |
 | ADR-011 | Gated leveling (congelamento nelle pause) | tecnica documentata negli AGC broadcast (RESEARCH §4): adottata come principio noto, non rivendicata come invenzione | rilascio libero nelle pause |
+| ADR-012 | Un solo guadagno per frasi e target (v0.5) | due anelli di loudness in fila si inseguono, e il secondo misura ciò che ha fatto il primo | livellatore di frase più anello di loudness dopo |
+| ADR-013 | Dal vivo una credenza (filtro di Kalman), sulla ripresa letta il minimo esatto (v0.5) | il futuro si conosce solo leggendo; dal vivo la legge della ripresa intera peggiorava le voci già compresse (DSP_MATH §18.6) | la stessa legge in entrambi i casi |
+| ADR-014 | L'assistente prova sul motore vero e misura (v0.5) | una regola non sa che effetto farà su quella voce; una prova sì | regole (AUTO, che resta), rete neurale |
 
 ## 11. Licenze delle dipendenze
 

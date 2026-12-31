@@ -34,6 +34,7 @@ void ZygoteCompProcessor::timerCallback()
     if (++timerTicks % 5 == 0) // AUTO adaptation at 2 Hz
         autoController.update();
     take.poll();
+    assistant.poll();
 }
 
 ZygoteCompProcessor::~ZygoteCompProcessor()
@@ -108,8 +109,10 @@ void ZygoteCompProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     avda.setParameters (reader.read());
     take.beginBlock (avda, getPlayHead(), useTake->load (std::memory_order_relaxed) >= 0.5f);
-    avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), numSamples, nullptr,
-                  numKey > 0 ? key : nullptr, numKey);
+    const int channels = juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels);
+    assistant.offer (buffer.getArrayOfReadPointers(), channels, numSamples);
+    avda.process (buffer.getArrayOfWritePointers(), channels, numSamples, nullptr, numKey > 0 ? key : nullptr, numKey);
+    assistant.keep (avda.getBlockTelemetry().active, numSamples);
     publishMeters();
 }
 
@@ -125,7 +128,10 @@ void ZygoteCompProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer
     p.bypass = true;
     avda.setParameters (p);
     take.beginBlock (avda, getPlayHead(), useTake->load (std::memory_order_relaxed) >= 0.5f);
-    avda.process (buffer.getArrayOfWritePointers(), juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels), buffer.getNumSamples());
+    const int channels = juce::jmin (numIn, dsp::AvdaProcessor::kMaxChannels);
+    assistant.offer (buffer.getArrayOfReadPointers(), channels, buffer.getNumSamples());
+    avda.process (buffer.getArrayOfWritePointers(), channels, buffer.getNumSamples());
+    assistant.keep (avda.getBlockTelemetry().active, buffer.getNumSamples());
     publishMeters();
 }
 

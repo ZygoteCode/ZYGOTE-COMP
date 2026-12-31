@@ -109,7 +109,7 @@ DynamicsView::DynamicsView()
 {
     setTitle ("Dynamics view");
     setDescription ("Scrolling history of input and output level and of each gain contribution: "
-                    "leveler, peak control, sibilance, plosive, lift, syllable gain and distance gain");
+                    "leveler, peak control, sibilance, plosive, lift, syllable, distance and loudness gain");
     setInterceptsMouseClicks (false, false);
 }
 
@@ -136,7 +136,8 @@ void DynamicsView::paint (juce::Graphics& g)
     struct Item { const char* text; juce::Colour c; };
     const Item items[] = { { "IN", colours::textMuted }, { "OUT", colours::textPrimary }, { "LEVELER", colours::leveler },
                            { "PEAK", colours::peak }, { "SIBILANCE", colours::sibilance }, { "PLOSIVE", colours::plosive },
-                           { "LIFT", colours::lift }, { "SYLLABLE", colours::syllable }, { "DISTANCE", colours::distance } };
+                           { "LIFT", colours::lift }, { "SYLLABLE", colours::syllable }, { "DISTANCE", colours::distance },
+                           { "LOUDNESS", colours::loudness } };
     g.setFont (font (11.0f, true));
     float lx = legend.getX();
     for (const auto& it : items)
@@ -242,6 +243,11 @@ void DynamicsView::paint (juce::Graphics& g)
             g.setColour (colours::distance);
             g.fillRect (juce::Rectangle<float> (x, ySyl (f.distanceGain) - 1.0f, colW, 2.0f));
         }
+        if (f.loudnessOn)
+        {
+            g.setColour (colours::loudness);
+            g.fillRect (juce::Rectangle<float> (x, ySyl (f.phraseGain) - 1.0f, colW, 2.0f));
+        }
     }
 }
 
@@ -300,6 +306,8 @@ void EngineStatus::paint (juce::Graphics& g)
         text << "   GAIN +" << juce::String (state.autoGainDb, 1) << " dB";
     if (state.distanceOn)
         text << "   DIST +" << juce::String (state.distanceGainDb, 1) << " dB" << (state.distancePinned ? " (LEARNED)" : "");
+    if (state.takeInUse)
+        text << "   TAKE";
     if (state.latencySamples > 0)
         text << "   LATENCY " << juce::String (1000.0 * state.latencySamples / state.sampleRate, 1) << " ms";
     if (state.autoText.isNotEmpty())

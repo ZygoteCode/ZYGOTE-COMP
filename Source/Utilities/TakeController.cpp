@@ -38,10 +38,7 @@ namespace
 
 TakeController::TakeController (ZygoteCompProcessor& p) : processor (p) {}
 
-TakeController::~TakeController()
-{
-    worker.removeAllJobs (true, 60000);
-}
+TakeController::~TakeController() = default;
 
 //==================================================================================================
 void TakeController::startReading()
@@ -100,9 +97,11 @@ void TakeController::solve (const dsp::TakeSettings& s)
     phase = Phase::Solving;
     solvedWith = lastSeen = s;
     settledPolls = 0;
+    worker = nullptr; // one that is still at work on older rows is waited for,
+    answer = nullptr; // and its answer is not wanted any more
     solving.store (true, std::memory_order_release);
     auto copy = std::make_shared<const dsp::TakeStore> (store);
-    worker.addJob ([this, copy, s] {
+    worker = std::make_unique<BackgroundThread> (BackgroundThread::Priority::normal, [this, copy, s] {
         auto plan = copy->solve (s);
         const juce::ScopedLock sl (answerLock);
         answer = std::move (plan);
@@ -187,10 +186,9 @@ void TakeController::poll()
         }
     }
 
-    // The audio thread works with the present plan: nobody reads the older ones any more.
-    const auto* current = planForAudio.load (std::memory_order_relaxed);
-    if (! plans.empty() && planInAudio.load (std::memory_order_acquire) == current)
-        plans.erase (std::remove_if (plans.begin(), plans.end(), [current] (const auto& p) { return p.get() != current; }), plans.end());
+    // Older plans that the audio thread does not hold.
+    const auto *current = planForAudio.load(), *held = planInAudio.load();
+    plans.erase (std::remove_if (plans.begin(), plans.end(), [&] (const auto& p) { return p.get() != current && p.get() != held; }), plans.end());
 
     refreshArchive (false);
 }
@@ -255,12 +253,20 @@ void TakeController::beginBlock (dsp::AvdaProcessor& engine, juce::AudioPlayHead
         }
     playing.store (runs, std::memory_order_relaxed);
     timelineMissing.store (runs && ! placed, std::memory_order_relaxed);
+    const double rate = processor.getSampleRate();
+    playheadSeconds.store (placed && rate > 0.0 ? (double) sample / rate : -1.0, std::memory_order_relaxed);
 
     engine.setTransport (runs && placed, sample);
     engine.setTakeQueue (queueForAudio.load (std::memory_order_acquire));
-    const auto* plan = planForAudio.load (std::memory_order_acquire);
+    // Say which plan is held, then make sure it was still the current one: from there on poll() keeps it alive.
+    const auto* plan = planForAudio.load();
+    for (const dsp::TakePlan* seen = nullptr; ; plan = seen)
+    {
+        planInAudio.store (plan);
+        if ((seen = planForAudio.load()) == plan)
+            break;
+    }
     engine.setTakePlan (useTake ? plan : nullptr);
-    planInAudio.store (plan, std::memory_order_release); // older plans are out of use from here on
 }
 
 } // namespace zygote

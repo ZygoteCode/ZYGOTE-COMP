@@ -42,6 +42,8 @@ public:
         float grLeveler = 0.0f, grPeak = 0.0f, grSibilance = 0.0f, grPlosive = 0.0f, lift = 0.0f;
         float syllableBoost = 0.0f, syllableCut = 0.0f; // H, both >= 0
         float distanceGain = 0.0f;                     // I, >= 0
+        float phraseGain = 0.0f;                       // smart loudness around its gain at rest, both signs
+        bool loudnessOn = false;
     };
 
     DynamicsView();
@@ -66,7 +68,7 @@ public:
         float distance = 0.0f;   // 0..1, distance gain relative to 6 dB
         float phraseLevelDb = -120.0f, floorDb = -120.0f, autoGainDb = 0.0f;
         float distanceGainDb = 0.0f;
-        bool autoGainOn = false, distanceOn = false, distancePinned = false;
+        bool autoGainOn = false, distanceOn = false, distancePinned = false, takeInUse = false;
         int latencySamples = 0;
         double sampleRate = 48000.0;
         juce::String autoText;

@@ -26,6 +26,7 @@ namespace colours
     inline const juce::Colour articulation { 0xfff2d65e };
     inline const juce::Colour syllable     { 0xfff27fb2 }; // H: syllable-synchronous gain
     inline const juce::Colour distance     { 0xff8fb8ff }; // I: distance compensation
+    inline const juce::Colour loudness     { 0xffb9df62 }; // smart loudness and the delivery gain
     inline const juce::Colour meterLow     { 0xff4fbf8a };
     inline const juce::Colour meterMid     { 0xffe2c24f };
     inline const juce::Colour meterHigh    { 0xffe8615a };

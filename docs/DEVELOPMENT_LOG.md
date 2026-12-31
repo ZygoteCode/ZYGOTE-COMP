@@ -500,3 +500,48 @@ Il risparmio di CPU del 22 dicembre (3550 → 2980 cicli per campione stereo con
 repository ma non in una release: ora esce come 0.4.1, senza altre modifiche al motore. `build.ps1 -Jobs N` limita i compilatori in
 parallelo quando il computer è in uso. Nel README e nel changelog è esplicito anche il limite trovato con lo studio del 26 dicembre: il
 parlato piano per scelta spesso viene rialzato (tre persone su cinque, misura provvisoria).
+
+## 2026-12-31 · v0.5.0 · READ TAKE, loudness intelligente, assistente
+
+Richiesta del proprietario: leggere la ripresa e avere il guadagno giusto dalla prima sillaba; un assistente che ascolta 15 s; loudness
+intelligente senza disturbi, con una formulazione propria; nessuna rete neurale; nessuna regressione.
+
+**Che cosa disturba oggi (0.4.1, 11 riprese, −14/−16 LUFS).** 5–28 s per arrivare a 1 dB dal guadagno finale; sfondo su di 9–15,6 dB, fino a 6 più
+della voce; bande laterali del limitatore a −24…−38 dBc nelle vocali.
+
+**Loudness (DSP_MATHEMATICS §18).** Formula propria a otto bande (energia per numero effettivo di bande): scarto da un modello di tipo Zwicker
+0,41 dB contro 1,18 della pesatura K. Ogni movimento del guadagno ha un prezzo: quanto si sentirebbe in quell'istante. Sulla ripresa letta la
+soluzione è il minimo esatto (verificato contro la forza bruta).
+
+**Un errore preso prima della release.** La prima versione dal vivo usava la stessa legge con il solo passato. Le prove di allora la confrontavano con
+la 0.4.1 *con il target acceso*, dove vinceva per la velocità. Scrivendo l'assistente è venuto fuori che, sopra un compressore, rendeva la voce meno
+uniforme (finestre di 400 ms: 2,51 → 2,78 dB; una ripresa con le frasi più lontane di 2,7 dB). Causa: ogni frase partiva con la correzione di quella prima,
+che con la nuova ha poco a che fare (correlazione 0,24). Sostituita da una credenza con filtro di Kalman e un corridoio largo quanto il movimento si
+sentirebbe: metà del movimento, frasi più vicine in tutte e 12 le riprese di prova con il modo Studio. Provati e scartati: due memorie, stima
+diretta della dispersione.
+Anche la manopola: prima la percentuale era una tolleranza e al 50 % non succedeva quasi niente; ora è la parte di ogni differenza che viene tolta.
+
+**READ TAKE (§19).** Righe ogni 10 ms sulla linea del tempo dell'host, coda senza lock, calcolo a parte, scambio di puntatore. Lo scambio ora dichiara quale
+piano è in uso prima di usarlo (*hazard pointer*): prima c'era una finestra, teorica, in cui un piano poteva essere cancellato mentre veniva preso.
+Distanza sulla ripresa letta: 72 / 78 % dei cali recuperati, 1 % di piano voluto disfatto (360 casi di M12).
+
+**Assistente (§20).** La prima idea era una ricerca su otto controlli insieme con 56 prove. Misurata sul resto delle riprese, non batteva una regolazione uguale
+per tutti: in 15 s sceglieva rumore. Dalle superfici di 480 prove su 12 voci: di voce in voce cambia, e si ripete, solo *quanto* comprimere. Quindi tre
+ricette fisse e sei quantità per ognuna, con il risultato avvicinato del 40 % alla quantità comune.
+Esame su sedici voci nuove, sul pezzo che non ha sentito: la loudness va su e giù di 3,7 dB senza niente, 2,6 / 2,1 / 1,8 con Natural / Even / Forward; meglio delle regole di
+AUTO per Natural e Forward, pari per Even. Adattare la quantità alla voce guadagna poco in media: detto così anche nel README.
+
+**Un blocco preso dalla suite.** Una prova nuova (plug-in chiuso a metà delle prove dell'assistente) restava appesa una volta ogni tanto. Causa: `juce::ThreadPool` uccide i
+propri thread se non si fermano entro mezzo secondo dalla chiusura; i nostri erano a bassa priorità, e con il computer carico il mezzo secondo passava: il thread moriva con
+un lucchetto in mano e chi chiudeva aspettava per sempre. In un DAW avrebbe bloccato la chiusura del progetto. Ora `BackgroundThread`: mai ucciso, sempre aspettato,
+riportato a priorità normale quando qualcuno lo aspetta; anche il calcolo della ripresa lo usa, e una soluzione vecchia ancora in corso non può più passare per quella nuova.
+Una prova con un thread in ritardo di 0,9 s, più lunga del mezzo secondo di JUCE, ne fissa il comportamento.
+
+**Provati e scartati per il limitatore.** Altri rilasci e tenute (1–2 dB di ondulazione in meno), riduzione pianificata dalla mappa dei picchi (7–12 dB in meno ma manca il
+target sul parlato maschile), rotatore di fase (−0,5 dB in media, fino a +1 dB peggio).
+
+**Evidenza.** 179 test su 179. Con le funzioni nuove spente l'uscita è identica bit per bit alla 0.4.1 in 75 render su 75 del motore e in 4 su 4 del VST3 finito caricato nello stesso host (a parità di latenza letta dall'host). Numeri della loudness:
+`Analysis/Reports/M14_REPORT.md`, rifacibili con `run_m14_loudness.py`.
+
+**Aperti.** Prove d'ascolto; DAW veri; CPU non misurata (scelta del proprietario: niente benchmark finché non li chiede); pesi dei giudici dell'assistente scelti a
+tavolino.

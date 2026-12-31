@@ -7,6 +7,12 @@ target_link_libraries(zygote_render PRIVATE zygote_dsp)
 zygote_apply_compiler_options(zygote_render)
 set_target_properties(zygote_render PROPERTIES FOLDER "ZYGOTE")
 
+# zygote_assistant_exam: what the assistant chooses on 15 s of a voice, judged on the rest of it (run_m14_loudness.py --exam).
+add_executable(zygote_assistant_exam AssistantExam/Main.cpp RenderTool/WavFile.cpp)
+target_link_libraries(zygote_assistant_exam PRIVATE zygote_dsp)
+zygote_apply_compiler_options(zygote_assistant_exam)
+set_target_properties(zygote_assistant_exam PROPERTIES FOLDER "ZYGOTE")
+
 # zygote_perf: CPU cost measurement of the DSP engine.
 add_executable(zygote_perf PerfTool/Main.cpp)
 target_link_libraries(zygote_perf PRIVATE zygote_dsp)

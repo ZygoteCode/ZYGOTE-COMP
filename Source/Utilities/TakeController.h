@@ -4,6 +4,7 @@
 
 #include "DSP/AVDA/AvdaProcessor.h"
 #include "DSP/Take/TakeStore.h"
+#include "Utilities/BackgroundThread.h"
 
 #include <atomic>
 #include <memory>
@@ -17,8 +18,8 @@ class ZygoteCompProcessor;
 
     The audio thread measures the take while it plays and sends one row every 10 ms through a lock-free queue. The
     message thread (poll(), 10 Hz) puts the rows on the timeline, notices that playback has stopped, has the gains
-    worked out in the background and hands the finished plan to the audio thread by swapping a pointer. A plan is
-    deleted only after the audio thread has been seen using a later one. When a setting the gains depend on changes,
+    worked out in the background and hands the finished plan to the audio thread by swapping a pointer. The audio
+    thread says which plan it holds before it uses it (a hazard pointer); no plan is deleted while it does. When a setting the gains depend on changes,
     they are worked out again from what was read; nothing has to be played twice. */
 class TakeController
 {
@@ -58,6 +59,8 @@ public:
     /** True when the host has never told where its timeline is while playing: nothing can be read there. */
     [[nodiscard]] bool isTimelineMissing() const noexcept { return timelineMissing.load (std::memory_order_relaxed); }
     [[nodiscard]] bool isPlaying() const noexcept { return playing.load (std::memory_order_relaxed); }
+    /** Where the host's playhead was in the last block, in seconds of its timeline; negative when it does not say. */
+    [[nodiscard]] double getPlayheadSeconds() const noexcept { return playheadSeconds.load (std::memory_order_relaxed); }
 
     // Saved session (any non-audio thread) -------------------------------------------------------------------------
     [[nodiscard]] juce::ValueTree save() const;
@@ -84,8 +87,9 @@ private:
     std::unique_ptr<dsp::TakeQueue> queue;                 // made at the first reading, kept
     std::atomic<dsp::TakeQueue*> queueForAudio { nullptr };
     std::atomic<bool> playing { false }, timelineMissing { false };
+    std::atomic<double> playheadSeconds { -1.0 };
 
-    // Every plan the audio thread may still be reading; the last one is current.
+    // The current plan, and the older ones the audio thread has not let go of yet.
     std::vector<std::unique_ptr<dsp::TakePlan>> plans;
     std::atomic<const dsp::TakePlan*> planForAudio { nullptr }, planInAudio { nullptr };
 
@@ -99,7 +103,7 @@ private:
     std::uint64_t archivedChanges = 0;
     bool restorePending = false;
 
-    juce::ThreadPool worker { juce::ThreadPoolOptions().withThreadName ("ZYGOTE COMP take").withNumberOfThreads (1) }; // last: it waits for its job
+    std::unique_ptr<BackgroundThread> worker; // one for every solution; last: it is waited for
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TakeController)
 };

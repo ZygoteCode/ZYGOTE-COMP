@@ -262,6 +262,23 @@ PTDB-TUG (ODbL 1.0), lette da `--data`; nel repository entrano solo i numeri.
 - **Confronto fra versioni.** `--baseline` accetta un renderer con un motore precedente, costruito con lo
   strumento `zygote_render` attuale (`--telemetry-every` scrive una riga di telemetria ogni N campioni).
 
+### 8.3 Loudness, READ TAKE e assistente su voci vere (M14, v0.5)
+
+Script: `Analysis/Python/run_m14_loudness.py` → `Analysis/Reports/M14_REPORT.md`. Materiale: copie locali di Dai, Mauch e Dixon 2015 (canzoni
+senza accompagnamento), vocadito, VocalSet (CC BY 4.0), PTDB-TUG (ODbL 1.0) e AVID (CC BY 4.0); nel repository entrano solo i numeri.
+- **Riprese.** Dodici, livello attivo a −23 dB con un guadagno solo, primi 45 s, dal primo campione: l'avvio conta.
+- **Frasi.** Voce fra pause di almeno 150 ms, almeno 0,25 s, trovata sull'ingresso. Loudness di una frase: media in sone dei 10 ms entro 20 dB
+  dal più forte, con la formula di DSP_MATHEMATICS §18.1 riscritta in Python. Dislivello: deviazione standard pesata con la durata.
+- **Finestre.** 400 ms ogni 50 ms con almeno metà di voce: vede anche ciò che accade dentro le frasi. È la misura che ha smascherato la prima legge dal
+  vivo, che le frasi intere non bastavano a smascherare. **Ogni novità che muove un guadagno si guarda con entrambe, con e senza target, sopra un
+  compressore leggero e uno deciso.**
+- **Consegna.** Loudness integrata BS.1770 dell'intero tratto, errore dal target; prima frase contro la mediana di tutte; strada percorsa dal guadagno
+  nelle vocali e nel resto della voce; sfondo contro la voce da 0,2 s dopo le frasi.
+- **Assistente.** Sedici voci mai usate per costruirlo. Ascolta 15 s come nel plug-in (stessa cattura), propone; `zygote_assistant_exam` misura le proposte
+  sui 20 s seguenti contro voce intatta, valori del modo, regole di AUTO e la stessa ricetta con la quantità comune.
+- **Identità.** Con le funzioni nuove spente l'uscita deve essere quella della versione precedente bit per bit (15 impostazioni × 5 materiali, mono e
+  stereo, 44,1 / 48 / 96 kHz, blocchi casuali).
+
 ## 9. Test di ascolto
 
 Scala fattibile per un piccolo gruppo:

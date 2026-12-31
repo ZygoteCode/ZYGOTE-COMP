@@ -13,25 +13,24 @@ namespace zygote::dsp
     A gain that follows a voice is asked for two opposite things: to bring the voice to its place, and not to be
     heard moving. Over a take the best trajectory minimises
 
-        S[g] = sum_t  w_t phi (l_t + g_t - target)  +  k_t (g_t - rest)^2 / 2  +  p_t |g_t - g_{t-1}|
+        S[g] = sum_t  w_t phi (l_t + g_t - target)  +  p_t |g_t - g_{t-1}|
 
-    l = loudness, w = how much voice there is, k = a weak spring towards the gain at rest, p = the price of one dB of
-    movement at that moment: the inverse of the change that would just be noticed. phi is convex; its slope is the
-    relative error of power, 10^(e/10) - 1, limited above.
+    l = loudness, w = how much voice there is, p = the price of one dB of movement at that moment: the inverse of the
+    change that would just be noticed. phi is convex; its slope is the relative error of power, 10^(e/10) - 1, limited
+    above.
 
     The slope of the best cost so far, as a function of the gain, is a force F on the gain axis:
 
-        F <- clip (F, -p, +p) + w (min (10^((l + g - target)/10), cap) - 1) + k (g - rest)
+        F <- clip (F, -p, +p) + w (min (10^((l + g - target)/10), cap) - 1)
 
-    and all there is to know is where it crosses -p and +p: the bounds [lower, upper].
+    and all there is to know is where it crosses -p and +p: the bounds [lower, upper]. The best gains are found walking
+    backwards from the zero of the last force,
 
-        whole take  g_t = clamp (g_{t+1}, bounds of F_t at the price p_{t+1}), walked backwards from the zero of the
-                    last force: the exact minimum of S for any prices (the solver of the fused lasso, Johnson 2013)
-        live        g = clamp (g, bounds of the old F at today's price); F as above; g = clamp (g, bounds of F):
-                    dry friction, the gain stays still until the voice pushes harder than p. With prices between
-                    p_min and p_max the cost is at most 1 + 2 p_max / p_min times the minimum that knows the future
-                    (for one price: lazy capacity provisioning, Lin et al. 2011, factor 3). Without the first clamp
-                    there is no such bound: a cheap moment would erase the evidence before it could be used.
+        g_t = clamp (g_{t+1}, bounds of F_t at the price p_{t+1}),
+
+    the exact minimum of S for any prices (the solver of the fused lasso, Johnson 2013). It needs the whole take. Live
+    the future is not known and what the last phrase asked for says little about the next one: there the price is the
+    same, but the gain follows a belief (PhraseBelief.h).
 
     The force is kept on a grid of 0.25 dB from -36 to +36 dB (its crossings are interpolated). Fixed storage; about
     a microsecond per step. */
@@ -73,13 +72,6 @@ public:
         const double a = std::pow (10.0, std::clamp (deviationDb, -100.0, 60.0) / 10.0);
         for (int i = 0; i < kGrid; ++i)
             force[(std::size_t) i] += weight * (std::min (a * ratio[(std::size_t) i], kCap) - 1.0);
-    }
-
-    /** Spring of strength `stiffness` (per dB) towards `restDb`. */
-    void spring (double stiffness, double restDb) noexcept
-    {
-        for (int i = 0; i < kGrid; ++i)
-            force[(std::size_t) i] += stiffness * (gainAt (i) - restDb);
     }
 
     /** Where the force crosses -price and +price (the force never decreases along the axis). */

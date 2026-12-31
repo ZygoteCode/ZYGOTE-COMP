@@ -177,3 +177,16 @@ Dettagli, formule, rischi e soglie in [NEURAL_STUDY.md](NEURAL_STUDY.md). Nessun
 
 Da fare comunque, senza reti: modello della coda valido anche vicino al microfono (Habets), indizio della coda a fine frase per la
 distanza, CPU con analisi a passo più lento.
+
+## v0.5.0 — READ TAKE, loudness intelligente, assistente (2026-12-31)
+| Lavoro | Stato |
+|---|---|
+| READ TAKE: guadagni di loudness, target e distanza giusti dalla prima sillaba | fatto, senza reti (DSP_MATHEMATICS §19) |
+| Loudness intelligente senza disturbi | fatto (§18): grande con la ripresa letta, piccolo dal vivo |
+| Assistente che ascolta 15 s | fatto, prove sul motore vero (§20) |
+| Prove d'ascolto dei tre | aperto |
+| CPU della 0.5 | non misurata: niente benchmark finché il proprietario non li chiede |
+| DAW veri: linea del tempo in loop, export più veloce del reale, cambio di frequenza di campionamento a progetto aperto | aperto; i test usano un host simulato e il VST3 vero caricato da JUCE |
+
+Idee che restano, in ordine di utilità presunta: scegliere il passaggio da leggere direttamente sulla linea del tempo; READ TAKE anche per Syllable (sillabe conosciute
+prima, senza lookahead); l'assistente che riascolta dopo READ TAKE; pesi dei giudici tarati su ascolti veri.

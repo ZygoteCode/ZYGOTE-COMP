@@ -1,8 +1,8 @@
 #pragma once
 
 #include "DSP/Loudness/EarLoudness.h"
-#include "DSP/Loudness/FrictionLaw.h"
 #include "DSP/Loudness/LoudnessModel.h"
+#include "DSP/Loudness/PhraseBelief.h"
 #include "DSP/Meters/LoudnessTarget.h"
 
 #include <algorithm>
@@ -42,32 +42,36 @@ private:
 /** Smart loudness (v0.5): one gain, at the end of the chain, that brings every phrase to one loudness and the whole to
     the loudness target, docs/DSP_MATHEMATICS.md section 18.
 
-    Every 10 ms the ear's loudness l of the signal before the gain (EarLoudness) is given to the friction law, which
-    moves the gain only when the voice asks for it more than the movement would be heard. The loudness aimed at is
+    Every 10 ms, from the ear's loudness of the signal before the gain (EarLoudness), the gain is asked to be
 
-        l* = U + rest + c,   U = usual loudness of this voice (mean in sones over what is voice, 40 s of memory)
+        g* = rest + c - depth x belief,   belief = how much louder than usual this phrase is thought to be (PhraseBelief)
         rest = 0 without a target;  target - L + D with one: L = sliding BS.1770 loudness of the same signal,
         D = loudness the true-peak limiter takes away (from its gain reduction, 3 s)
-        c: keeps the phrase gain from changing the loudness of the whole. Loud phrases are held back sooner than soft
-           ones are lifted, which would leave the total about 1.5 LU short; c moves until the mean of 10^((g - rest)/10),
-           weighted with the power of the voice, is 1 (8 s)
+        c: keeps the phrase gain from changing the loudness of the whole: minus the change of power the phrase gain has
+           made so far on the voice (loud phrases are held back sooner than soft ones are lifted)
 
-    so phrase loudness and delivery loudness are one decision and one gain: it is computed from the signal before it,
-    nothing is measured after it and nothing follows it but the limiter. Depth leaves +-9 (1 - depth)^1.5 dB around l*
-    to the performer. A phrase is lifted only as far as its background allows (roomDb): one that is softer than that
-    counts as only so much too soft.
+    and it goes there only as far as it must: it stays inside a corridor of +-1.5 dB x audibility around g*, wide while a
+    movement would be heard and closed when it would not (LoudnessModel::audibility). So phrase loudness and delivery
+    loudness are one decision and one gain: it is computed from the signal before it, nothing is measured after it and
+    nothing follows it but the limiter. depth is the share of every difference that is taken away. A phrase is lifted
+    only as far as its background allows (roomDb): one that is softer than that counts as only so much too soft.
 
     Until half a second of voice has been heard the gain stays where it started: 0 dB, or the gain known from the last
     playback (start). Then a voice heard for the first time is put at its gain at rest in one go, at the first moment a
-    movement is hard to hear (half a second later at the latest), and in its first 3 s a movement costs less: nobody
-    has got used to a level yet. One tick of delay (the gain is drawn as a straight line between ticks); no latency. */
+    movement is hard to hear (half a second later at the latest). One tick of delay (the gain is drawn as a straight
+    line between ticks); no latency.
+
+    An earlier version of this stage ran the friction law of the whole take on the past alone. On top of a compressor it
+    made voices less even (400 ms loudness, 24 real takes: +5 to +11 %, one take 2.7 dB worse): it corrected each phrase
+    with what the last one had asked for. */
 class SmartLoudness
 {
 public:
-    static constexpr double kReferenceSeconds = 40.0, kReferenceStartSeconds = 0.5, kSettleSeconds = 3.0;
+    static constexpr double kReferenceSeconds = 40.0, kReferenceStartSeconds = 0.5;
     static constexpr double kMaxRestDb = 24.0, kMaxLimiterLossDb = 4.0;
     static constexpr int kMinTargetBlocks = 4; // 0.7 s of sound before the delivery loudness means anything
-    static constexpr double kBalanceSeconds = 8.0, kMaxBalanceDb = 4.0;
+    static constexpr double kBalanceSeconds = 10.0, kMaxBalanceDb = 4.0; // voice that counts as unchanged at the start
+    static constexpr double kMaxGainDb = 36.0;
     static constexpr double kPlaceAudibility = 0.35, kPlaceSeconds = 0.5;
 
     void prepare (double sampleRate)
@@ -87,18 +91,16 @@ public:
     {
         ear.reset();
         delivery.reset();
-        law.reset();
+        phrase.reset();
         motion.reset();
-        gain = goal = std::clamp (gainDb, FrictionLaw::kLowDb, FrictionLaw::kHighDb);
-        step = 0.0;
+        gain = goal = std::clamp (gainDb, -kMaxGainDb, kMaxGainDb);
+        step = carried = ride = 0.0;
         sones = heard = 0.0;
-        settled = known ? kSettleSeconds : 0.0;
         rest = known ? std::clamp (gainDb, -kMaxRestDb, kMaxRestDb) : 0.0;
         restKnown = false;
-        placed = known;
-        following = false;
+        placed = following = known;
         waiting = 0.0;
-        balance = voicePower = tickPower = 0.0;
+        balance = voicePower = riddenPower = tickPower = 0.0;
         powerIn = powerOut = 0.0;
         loudness = EarLoudness::kSilenceDb;
         usableSamples = samples = 0;
@@ -112,8 +114,8 @@ public:
         if (! placed || ! restKnown)
             return;
         gain = goal = rest + balance;
-        step = 0.0;
-        law.reset();
+        step = carried = ride = 0.0;
+        phrase.jump();
     }
 
     /** Another gain is in use (a take that was read): this stage goes on listening and would go on from there. */
@@ -122,7 +124,6 @@ public:
         gain = goal = gainDb;
         step = 0.0;
         following = placed = true;
-        settled = kSettleSeconds;
     }
 
     struct Inputs
@@ -172,6 +173,8 @@ public:
     [[nodiscard]] double gainDb() const noexcept { return gain; }
     /** Gain at rest: what brings the usual loudness to the target (0 without one). */
     [[nodiscard]] double restDb() const noexcept { return rest; }
+    /** Gain of this phrase around the gain at rest; 0 until the voice has been put in its place. */
+    [[nodiscard]] double phraseGainDb() const noexcept { return placed && restKnown ? gain - rest : 0.0; }
     /** True once the gain at rest has been measured on this voice: it can be kept for the next time (start). */
     [[nodiscard]] bool knowsRest() const noexcept { return restKnown && placed && knowsVoice(); }
     /** Loudness of the signal before the gain over the last window. */
@@ -206,11 +209,14 @@ private:
 
         if (w > 0.0)
         {
-            const double n = LoudnessModel::toSones (loudness);
             heard = std::min (heard + w * dt, kReferenceSeconds);
-            sones += (n - sones) * w * dt / heard;
-            voicePower += (power - voicePower) * w * dt / heard;
-            settled = std::min (settled + w * dt, kSettleSeconds);
+            const double share = w * dt / heard;
+            sones += (LoudnessModel::toSones (loudness) - sones) * share;
+            voicePower += (power - voicePower) * share;
+            riddenPower += (power * dbToPower (ride) - riddenPower) * share;
+            if (voicePower > 0.0)
+                balance = std::clamp (-powerToDb ((kBalanceSeconds * voicePower + heard * riddenPower) / ((kBalanceSeconds + heard) * voicePower)),
+                                      -kMaxBalanceDb, kMaxBalanceDb);
         }
         if (! knowsVoice() || ! restKnown)
             return goal;
@@ -221,42 +227,34 @@ private:
             if (audibility > kPlaceAudibility && waiting < kPlaceSeconds)
                 return goal;
             placed = true;
-            law.reset();
             return rest;
         }
 
-        if (following)
-        {
-            following = false;
-            law.reset();
-            balance = 0.0;
-        }
-        const double early = settled >= kSettleSeconds ? 1.0 : 0.1 + 0.9 * settled / kSettleSeconds;
-        const double price = LoudnessModel::kPriceLive * early * audibility;
-        const double tolerance = LoudnessModel::toleranceDb (depth);
-        double g = law.bounds (price).clamp (goal, tolerance); // what was known before, at today's price
-        law.pass (price);
+        phrase.update (w, std::max (loudness - usualLoudnessDb(), -std::clamp (in.roomDb, 0.0, LoudnessModel::kMaxRideDb)));
         const double aim = rest + balance;
-        if (w > 0.0)
-        {
-            const double deviation = std::max (loudness - usualLoudnessDb(), -std::clamp (in.roomDb, 0.0, LoudnessModel::kMaxRideDb));
-            law.push (w * dt, deviation - aim);
-            const double change = voicePower > 0.0 ? (dbToPower (g - rest) - 1.0) * power / voicePower : 0.0;
-            balance = std::clamp (balance - 4.34 * std::min (change, 4.0) * w * dt / kBalanceSeconds, -kMaxBalanceDb, kMaxBalanceDb);
-        }
-        law.spring ((LoudnessModel::kSpringVoice * w + LoudnessModel::kSpringPause * (1.0 - w)) * dt, aim);
-        g = law.bounds (price).clamp (g, tolerance);
-        return std::clamp (g, aim - LoudnessModel::kMaxRideDb, aim + LoudnessModel::kMaxRideDb);
+        const double want = aim - clamp01 (depth) * std::clamp (phrase.db(), -LoudnessModel::kMaxRideDb, LoudnessModel::kMaxRideDb);
+        const double corridor = LoudnessModel::kCorridorDb * audibility;
+        auto inside = [&] (double g) { return std::min (std::max (g, want - corridor), want + corridor); };
+        // Where another gain was in use (a take, the last playback), this one goes on from there: the difference fades
+        // in about a second, faster where it is not heard.
+        const double own = inside (following ? goal : goal - carried);
+        if (following)
+            carried = goal - own;
+        else
+            carried = std::abs (carried) < 1.0e-6 ? 0.0 : carried * std::exp (-(0.7 + 3.0 * (1.0 - audibility)) * dt);
+        ride = following ? 0.0 : own - aim;
+        following = false;
+        return own + carried;
     }
 
     double fs = 48000.0, ticksPerSample = 1.0 / 480.0, aLoss = 0.0;
     EarLoudness ear;
     SlidingGatedLoudness delivery;
-    FrictionLaw law;
+    PhraseBelief phrase;
     LoudnessMotion motion;
-    double gain = 0.0, goal = 0.0, step = 0.0;
-    double sones = 0.0, heard = 0.0, settled = 0.0, rest = 0.0;
-    double balance = 0.0, voicePower = 0.0, tickPower = 0.0, waiting = 0.0;
+    double gain = 0.0, goal = 0.0, step = 0.0, carried = 0.0, ride = 0.0;
+    double sones = 0.0, heard = 0.0, rest = 0.0;
+    double balance = 0.0, voicePower = 0.0, riddenPower = 0.0, tickPower = 0.0, waiting = 0.0;
     double powerIn = 0.0, powerOut = 0.0, loudness = EarLoudness::kSilenceDb;
     int usableSamples = 0, samples = 0;
     bool lastUsable = false, restKnown = false, placed = false, following = false;

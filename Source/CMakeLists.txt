@@ -24,10 +24,14 @@ target_sources(zygote_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/AutoController.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/EditHistory.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/TakeController.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/AssistantController.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Utilities/BackgroundThread.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Meters.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/TakePanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/AssistantPanel.cpp"
 )
 
 target_include_directories(zygote_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

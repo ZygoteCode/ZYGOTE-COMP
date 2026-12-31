@@ -406,9 +406,8 @@ std::unique_ptr<TakePlan> TakeSolver::solve (std::span<const TakeFrame> frames, 
                 deviation[t] = std::max (loud[t] - usual, -std::clamp (room, 0.0, LoudnessModel::kMaxRideDb));
             }
             ride = solveLaw (weight, deviation, price);
-            FrictionLaw::relax (ride, LoudnessModel::toleranceDb (now.loudness * now.amount));
-            for (auto& g : ride)
-                g = std::clamp (g, -LoudnessModel::kMaxRideDb, LoudnessModel::kMaxRideDb);
+            for (auto& g : ride) // LOUDNESS: the share of every difference that is taken away
+                g = clamp01 (now.loudness * now.amount) * std::clamp (g, -LoudnessModel::kMaxRideDb, LoudnessModel::kMaxRideDb);
         }
 
         // One constant for the whole: found through the limiter, whose reduction rises at once and falls with 80 ms.

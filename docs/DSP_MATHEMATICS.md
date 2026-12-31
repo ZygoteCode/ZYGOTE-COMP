@@ -1043,6 +1043,208 @@ l'automazione del DAW (nessun gesto) e l'adattamento di AUTO (contesto ignorato)
 parametri di suono; lookahead, true peak e chiave esterna sono comuni; il cambio è un passo annullabile; lo
 slot inattivo è salvato nella sessione (per ID, valori in chiaro).
 
+## 18. Loudness intelligente (v0.5)
+Un solo guadagno, in fondo alla catena, porta ogni frase alla stessa loudness e l'insieme al target. Con LOUDNESS a 0 %
+lo stadio non gira e il percorso è quello della 0.4.1, bit per bit. La domanda a cui risponde ogni 10 ms è una sola:
+*quello che la voce chiede vale più di quello che si sentirebbe del movimento?*
+
+### 18.1 La loudness dell'orecchio: energia per varietà dello spettro
+Potenze pesate K $E_b$ in otto bande larghe tre bande critiche (bordi 20 / 300 / 630 / 1080 / 1720 / 2700 / 4400 / 7700 /
+15500 Hz), finestra di Hann di circa 21 ms, ogni 10 ms:
+$$l = -0{,}691 + 30\log_{10}\sum_b E_b^{1/3} = L_K + 20\log_{10} D,\qquad D = \Big(\sum_b p_b^{1/3}\Big)^{3/2},\quad p_b = E_b/\textstyle\sum E$$
+$L_K$ è il livello pesato K (quello di un misuratore BS.1770), $D$ il numero di bande che suonano davvero: è il numero di
+Hill di ordine 1/3, il cui logaritmo è l'entropia di Rényi dello spettro. Una banda sola: $D = 1$, $l = L_K$. La stessa
+energia sparsa su più bande è più forte, come per l'orecchio (compressione dell'eccitazione con esponente vicino a 0,3 per
+banda). Un guadagno di $g$ dB sposta $l$ di $g$ dB esatti: ciò che se ne ricava non dipende dalla manopola d'ingresso.
+Verifica contro un modello di tipo Zwicker (implementazione propria dopo ISO 532-1, **non certificata**: 0,93 / 3,49 / 13,97
+sone a 40 / 60 / 80 dB invece di 1 / 4 / 16), sulle frasi di 31 riprese vere, scarto rms dentro una ripresa: $L_K$ 1,18 dB,
+$l$ 0,41 dB (a 70 dB SPL; 1,29 → 0,50 a 60 dB, 1,20 → 0,38 a 80 dB). Otto bande larghe fanno meglio delle 24 critiche
+(0,68 dB): una banda larga sta al posto della diffusione dell'eccitazione. Implementazione: `Loudness/EarLoudness.h`.
+
+### 18.2 La legge d'attrito (ripresa intera)
+La traiettoria migliore del guadagno $g_t$ minimizza
+$$S[g] = \sum_t w_t\,\varphi(l_t + g_t - l^*) + p_t\,|g_t - g_{t-1}|,\qquad \varphi'(e) = \min(10^{e/10}, 8) - 1$$
+con $w_t$ la quota di voce (§18.3) e $p_t$ il prezzo di un dB di movimento in quel momento (§18.4). $\varphi$ è convessa: il troppo
+forte pesa più del troppo piano, con un tetto. La derivata del costo ottimo in funzione del guadagno è una **forza** $F$
+sull'asse dei guadagni:
+$$F \leftarrow \mathrm{clip}(F, -p_t, +p_t) + w_t\big(\min(10^{(l_t + g - l^*)/10}, 8) - 1\big)$$
+e basta sapere dove attraversa $-p$ e $+p$: i limiti $[\underline g, \overline g]$. Il guadagno si trova tornando indietro dallo zero
+dell'ultima forza, $g_t = \mathrm{clamp}(g_{t+1};\ \text{limiti di } F_t \text{ al prezzo } p_{t+1})$: è il minimo esatto di $S$ per prezzi
+qualsiasi (programmazione dinamica della variazione totale, Johnson 2013). Verificato contro la forza bruta (12 problemi su
+12, e nel test `the backward pass is the exact optimum`). $F$ sta su una griglia di 0,25 dB da −36 a +36 dB con attraversamenti
+interpolati. `Loudness/FrictionLaw.h`. Serve la ripresa intera: dal vivo il futuro non c'è, e vale §18.6.
+**Che cosa c'è di nuovo e che cosa no.** La matematica è nota (variazione totale, programmazione dinamica, filtro di Kalman);
+nella letteratura letta (RESEARCH §12) non abbiamo trovato questa applicazione a un guadagno audio, con ogni
+movimento pagato per quanto si sentirebbe in quell'istante, né la loudness scritta come energia per entropia dello spettro.
+Non averlo trovato non prova che non esista.
+
+### 18.3 Quanta voce c'è
+$$\pi = S(l - U;\ -22,\ -9)$$
+con $U$ la loudness abituale della voce (media in sone, $N = 10^{0{,}03\,l}$, pesata con $\pi$ stessa, 40 s di memoria) e $S$ lo
+smoothstep. Contano solo i tratti in cui il motore sente voce senza pop e senza respiro; un tratto con altezza chiara è
+voce anche quando, dopo una frase forte, sembra un respiro. Nessun evento, segmento o classe: funzioni continue.
+
+### 18.4 Il prezzo: quanto si sentirebbe
+$$p = \kappa\,a,\qquad a = \max\Big(0{,}06,\ \frac{S(l - U;\ -31,\ -13)}{\sqrt{1 + 0{,}26\,\sigma^2/1{,}3^2}}\Big)$$
+$\sigma^2$ = varianza della loudness negli ultimi 140 ms; 1,3 dB la variazione appena percepibile in un suono fermo; 0,26 la quota
+di moto proprio della voce che nasconde un gradino (soglia di rivelazione di una modulazione di circa 1 dB). Sulla ripresa
+letta $\kappa$ = 1,6 (secondi di errore del 100 % di potenza per dB); dal vivo la stessa $a$ dà la larghezza di un corridoio (§18.6). Un
+movimento costa tutto dentro una vocale tenuta, quasi niente mentre la voce attacca o sotto un suono molto più debole.
+Costanti scelte su metà di 31 riprese vere, verificate sull'altra metà. `Loudness/LoudnessModel.h`.
+
+### 18.5 Guardia del rumore
+Dove nessuno parla, il guadagno aggiunto $G$ viene ripreso quel tanto che serve perché lo sfondo $n$ (minimo su 8 s + 4 dB) esca
+al massimo a $\max(n,\ V_{out} - 50)$ dB: dov'era nella registrazione, oppure 50 dB sotto la voce. Mai più di $G$: la guardia
+non può rendere niente più piano di com'era registrato. Agisce per livello, non per eventi: piena fino a 3 dB sopra lo
+sfondo, nulla 6 dB più su e sempre nulla da 22 dB sotto la voce in su; non prima di 0,10 s dall'ultimo suono entro 18 dB dalla
+voce, piena dopo 0,25 s; 40 ms per scendere, 4 ms per risalire. Misurato su 19 riprese con sfondo udibile e 12 dB di
+guadagno, da 0,2 s dopo la voce: 5,3 dei 7,0 dB richiesti, la voce perde 0,01 dB. `Loudness/NoiseGuard.h`.
+
+### 18.6 Dal vivo: una credenza e un corridoio
+Il livello di una frase appena cominciata non si legge, si indovina: dopo 0,2 s di vocali entro 3,8 dB, dopo 2 s entro 1,8, e la
+frase prima dice poco (correlazione 0,24). Il motore tiene quindi una **credenza** $b$ (di quanti dB questa frase è più forte del
+solito) con il suo **dubbio** $P$, in un filtro di Kalman per un livello che torna verso il solito: piano mentre si canta, in
+fretta nelle pause.
+$$b \leftarrow b\,e^{-r\,dt},\quad P \leftarrow \Sigma + (P - \Sigma)e^{-2r\,dt},\quad r = 0{,}4\,\pi + 3{,}5\,(1 - \pi)\ \mathrm{s^{-1}}$$
+$$K = \frac{P}{P + 8/(\pi\,dt)},\quad b \leftarrow b + K\,e,\quad P \leftarrow (1 - K)P,\quad e = \frac{10^{0{,}03(l - U - b)} - 1}{0{,}03\ln 10}$$
+$e$ è l'errore in sone, riportato in dB: $b$ è la loudness media della frase, non quella dei suoi buchi. $\Sigma$, quanto le frasi di
+questa voce distano fra loro, si impara dalla voce stessa (parte da 3 dB; media di $b^2 + P$, 20 s): una voce che tiene il livello
+viene seguita appena, una che non lo tiene sì. Nessuna ricerca di inizio o fine frase: tutto è funzione continua di $\pi$.
+Il guadagno voluto è
+$$g^* = r_0 + c - \mathrm{LOUDNESS}\cdot b$$
+e quello vero ci va solo quanto deve: resta dentro $g^* \pm 1{,}5\,a$ dB, con $a$ la percepibilità di §18.4. Largo mentre un movimento si
+sentirebbe, chiuso quando non si sente. $r_0$ (**riposo**) è 0 senza target, altrimenti target $- L + D$ ($L$ loudness BS.1770
+scorrevole dello stesso segnale, $D$ quello che il limitatore toglie, 3 s): frase e consegna sono **una** decisione e **un** guadagno,
+calcolato dal segnale che lo precede; niente si misura dopo di esso e solo il limitatore lo segue. $c$ (±4 dB) è meno la
+variazione di potenza che il guadagno di frase ha prodotto fin lì sulla voce: così la loudness dell'insieme non si sposta.
+LOUDNESS è la parte di ogni differenza che viene tolta: 50 % la dimezza (vale anche per la ripresa letta). Una frase si alza solo
+quanto permette il suo sfondo. Finché non c'è mezzo secondo di voce il guadagno resta quello di partenza: 0 dB, oppure quello di
+riposo dell'ultima volta con lo stesso target (salvato con la sessione); poi va al suo posto in un colpo solo, nel primo momento
+in cui si sente poco. `Loudness/PhraseBelief.h`, `Loudness/SmartLoudness.h`.
+
+**Provato e scartato.** La prima versione dal vivo usava la legge d'attrito con il solo passato (minimo garantito entro
+$1 + 2\,p_{max}/p_{min}$ volte quello che conosce il futuro). Sopra un compressore rendeva le voci *meno* uniformi: su 24 riprese
+la loudness di 400 ms variava del 5–11 % in più, in una le frasi si allontanavano di 2,7 dB, perché ogni frase riceveva la correzione
+di quella prima. Con la credenza, a parità di materiale: metà del movimento, nessuna ripresa peggiora le frasi di più di
+0,2 dB. Una stima diretta di $\Sigma$ e un filtro a due memorie (passaggi lunghi e frase) non facevano meglio.
+
+### 18.7 Che cosa si misura
+`run_m14_loudness.py` → `Analysis/Reports/M14_REPORT.md`: 12 riprese vere, primi 45 s, modo Studio.
+
+Con target −16 LUFS e true peak:
+
+| | dislivello fra le frasi (mediana / media) | prima frase, errore | loudness finale (mediana, errore massimo) | sfondo contro la voce |
+|---|---|---|---|---|
+| 0.4.1 | 4,59 / 4,71 dB | 8,7 dB | −16,07, 3,22 LU | +1,1 dB |
+| LOUDNESS 100 %, dal vivo | 2,30 / 2,49 dB | 4,9 dB | −15,94, 2,29 LU | −2,7 dB |
+| READ TAKE, LOUDNESS 0 % | 2,49 / 2,66 dB | 1,9 dB | −15,99, 0,17 LU | +0,8 dB |
+| READ TAKE, LOUDNESS 50 % | 1,69 / 1,78 dB | 1,3 dB | −15,98, 0,20 LU | −1,7 dB |
+| READ TAKE, LOUDNESS 100 % | 0,90 / 0,93 dB | 0,5 dB | −15,99, 0,17 LU | −1,5 dB |
+
+Nelle vocali il guadagno della ripresa letta non si muove affatto (0 dB/min; 42 nella 0.4.1). Senza target, dal vivo, da 5 s in poi, cioè solo l'effetto sulle
+frasi: modo Studio 2,59 → 2,37 dB (finestre di 400 ms 3,71 → 3,61), più vicine in 12 riprese su 12; un compressore più deciso 1,58 → 1,45 dB (2,62 → 2,62),
+più vicine in 8, più lontane in nessuna.
+
+Dal vivo il limite non è la legge ma l'informazione: quello che si guadagna è poco quando un compressore ha già fatto la sua
+parte, e molto di più arriva dal livello giusto fin dalle prime parole. Con la ripresa letta l'informazione c'è tutta. La misura del
+dislivello usa la stessa loudness $l$ che la legge pareggia: una parte del vantaggio sta nella misura. Mancano prove d'ascolto.
+
+## 19. READ TAKE (v0.5)
+### 19.1 La lettura
+Mentre l'host suona, il thread audio manda ogni 10 ms una riga (livelli, tono, altezza, vocale, sfondo; loudness, potenza e
+picco davanti al guadagno di consegna) sulla **linea del tempo dell'host**, attraverso una coda senza lock. Una seconda lettura
+sostituisce solo dove passa. Il calcolo gira in un thread a parte e il risultato (`TakePlan`) passa al thread audio con uno
+scambio di puntatore; il thread audio dichiara quale piano tiene prima di usarlo, e nessun piano viene cancellato mentre è
+tenuto. Le righe si salvano compresse con la sessione. Cambiare LOUDNESS, target, DISTANCE, soglia, ratio, ginocchio o guadagni rifà
+il calcolo senza un'altra lettura: la curva statica del leveler corregge ciò che era stato misurato con altri valori.
+
+### 19.2 Distanza
+Il modello è quello dal vivo (§12) con medie su passaggi interi invece che sull'ultimo secondo. I passaggi escono dalla legge
+d'attrito applicata al livello delle vocali (prezzo 5,0): dove la soluzione è piatta c'è un passaggio. Il riferimento è la media dei
+passaggi non chiaramente sotto di esso; il tono di ogni vocale si confronta con il suo tono abituale, su almeno 3 s di vocali
+(presi anche dai passaggi vicini allo stesso livello). Un guadagno solo per passaggio, con gli stessi margini sullo sfondo.
+360 casi del materiale M12: calo di distanza recuperato 72 / 78 % (le due metà), piano voluto disfatto 1 / 1 %, guadagno a vuoto
+0,06 dB; dal vivo circa 70 %, 2,5 %, 0,11 dB. Nel parlato, a 1 s dal cambio, 105 % contro 24 % dal vivo. Nelle canzoni con testo un
+po' meno che dal vivo (75 contro 84 %).
+
+### 19.3 Consegna
+La legge d'attrito sulla ripresa intera (§18.2, minimo esatto), moltiplicata per LOUDNESS, poi una costante sola che porta il
+totale al target attraverso un modello del limitatore (riduzione immediata, rilascio 80 ms), trovata per bisezione. Senza
+LOUDNESS resta la sola costante: il target è giusto dal primo campione.
+
+### 19.4 Da dove riparte il motore
+Ogni 0,5 s il piano conserva ciò che i motori avevano imparato un poco più avanti (sfondo, livello di frase, sillabe, voce): se
+si preme play a metà ripresa il leveler e le sillabe non ricominciano da zero.
+
+### 19.5 È lo stesso audio?
+Il livello d'ingresso di ogni 10 ms si confronta con quello letto (una differenza costante è ammessa: la clip può essere stata
+alzata). Quattro tick lontani più di 4 dB tolgono la fiducia: tornano i guadagni dal vivo, che riprendono da dov'era il piano,
+con un passaggio di 30 ms. Fuori dai tratti letti, o con USE TAKE spento, vale lo stesso.
+
+## 20. L'assistente che ascolta 15 secondi (v0.5)
+Non applica regole: prova regolazioni sul motore vero, misura che cosa ha fatto ognuna e propone le migliori. Deterministico, senza
+reti. `Assistant/Assistant.h`, `Assistant/VoiceCapture.h`; lato plug-in `Utilities/AssistantController.h`.
+
+### 20.1 Ascolto
+Il thread audio tiene l'ingresso così com'è mentre c'è voce, 15 s in memoria già allocata; le pause oltre 0,7 s restano fuori e niente viene
+prima della prima voce. Poi la registrazione passa due volte nel motore: la prima per far assestare i rivelatori, la seconda per
+leggerli. Ne escono, ogni 10 ms, loudness (§18.1), percepibilità di un movimento (§18.4), voce, sfondo; e la diagnosi: distanza fra le
+frasi, sfondo, respiri, pop, sibilanti, voce lontana, T60, clipping.
+
+### 20.2 Che cosa si misura di ogni prova
+Ogni prova è un passaggio intero del motore sulla registrazione, presa in cerchio (gli ultimi 4 s prima, per arrivare assestati).
+- **Uniformità** $s$: deviazione standard, in dB, della loudness di finestre di 400 ms (media in sone) con almeno metà di voce.
+- **Pompaggio** $u$: gradini di guadagno percepiti di per sé, al secondo di voce. Un guadagno che scende dopo che la voce è salita, di meno di quanto è
+  salita, riduce solo il contrasto e non si sente come movimento; conta il resto:
+$$u = \frac{1}{T_{voce}}\sum_t a_t\,\frac{\max(0,\ |\Delta g_t| - 0{,}8\,\Delta l_t)}{3\cdot 1{,}3\ \mathrm{dB}}$$
+  con $\Delta g$ la variazione su 30 ms, $\Delta l$ la più grande variazione opposta della voce negli ultimi 100 ms e $a$ la percepibilità. I respiri abbassati
+  apposta non contano.
+- **Sfondo** $h$: di quanto si è avvicinato alla voce, solo per la parte che arriva sopra −50 dB dalla voce.
+- **Cresta** $c$: 95° percentile dei massimi di 50 ms meno la loudness. **Riduzione** $r$: media sulla voce.
+
+### 20.3 Tre giudici, tre ricette, una quantità
+$$J = s^2 + p_u\,u + p_h\,h^2 + p_r\,r + p_c\,c$$
+
+| | $p_u$ | $p_h$ | $p_r$ | $p_c$ | ricetta: ratio, sillabe, picchi, LOUDNESS, tempi |
+|---|---|---|---|---|---|
+| **Natural** | 6 | 0,40 | 0,50 | 0 | 4 · 0 % · +14 dB · 70 % · ×1,4 |
+| **Even** | 3 | 0,15 | 0,10 | 0 | 4,5 · 30 % · +13 dB · 100 % · ×1 |
+| **Forward** | 2 | 0,10 | 0 | 0,8 | 4,5 · 35 % · +8 dB · 100 % · ×0,7 |
+
+I pesi sono una **[SCELTA]**: nessuna prova d'ascolto li sostiene. Le ricette vengono da 40 regolazioni sparse su otto controlli, provate su 12 voci (i primi
+15 s e, a parte, il resto della ripresa) e riassunte da superfici lisce. Da lì la scoperta che ha dato forma alla ricerca: ciò che una voce ha
+di suo, e che si ritrova nel resto della ripresa, è **quanto** comprimere (pendenza del costo lungo la riduzione: r = 0,56–0,67 fra le due
+parti); la profondità sulle sillabe no (r ≈ 0), la soglia dei picchi quasi mai. Cercare tutto insieme su 15 s sceglie rumore: una ricerca su otto
+controlli non batteva una regolazione uguale per tutti. Quindi per ogni giudice si provano sei quantità (riduzione del 90° percentile
+del livello, da cui la soglia), si prende il minimo $q$ della parabola che meglio passa per i costi, e si va
+$$q^* = q_0 + f\,(q - q_0),\qquad f = 0{,}25\ /\ 0{,}6\ /\ 0{,}7$$
+con $q_0$ la quantità che va bene alla maggior parte delle voci (2,5 / 5,2 / 6,6 dB): quindici secondi sono pochi, e un po' di prudenza paga. $f$ viene
+dal costo pagato sul resto delle riprese di 27 voci: per *Even* e *Forward* la via di mezzo costa meno sia di $q$ sia di $q_0$ (9,07 contro 9,14 e 9,29;
+16,57 contro 16,61 e 16,94), per *Natural* conviene restare vicini a $q_0$. Il guadagno possibile è piccolo comunque: chi conoscesse già il resto della
+ripresa pagherebbe 8,5 e 15,8, perché attorno al minimo il costo è quasi piatto. Attack e release sono quelli del modo, scalati: le misure non ne dicono niente.
+De-ess, pop, filtro del sidechain e distanza seguono le regole di AUTO (§9) sulla diagnosi; i respiri si abbassano di più quanto più ferma è la mano.
+
+### 20.4 Proposte
+Le tre regolazioni finite, arrotondate come le scriverebbe una persona, si misurano ancora una volta: i numeri sulle carte sono i loro. Una proposta che
+non batte la voce intatta davanti al proprio giudice non si fa; una uguale a un'altra nemmeno. Il guadagno d'uscita porta ognuna alla
+loudness che l'utente ha adesso, tranne con AUTO GAIN o con un target, che ci pensano da sé. Latenza, true peak, target, modo, Room, Character e
+controlli di dettaglio non si toccano.
+
+### 20.5 Esame
+Sedici voci mai usate per costruirlo (altri cantanti e altre canzoni, altri parlanti, due persone che parlano normale, piano e forte): 15 s all'assistente, le
+misure sui 20 s che non ha sentito (`zygote_assistant_exam`, `M14_REPORT.md`).
+
+| | proposte fatte | uniformità $s$ | pompaggio $u$ | costo $J$ del suo giudice | AUTO, stesso giudice | quantità comune | voce intatta |
+|---|---|---|---|---|---|---|---|
+| voce intatta | – | 3,70 dB | 0 | – | – | – | – |
+| AUTO | – | 2,31 dB | 0,51 /s | – | – | – | – |
+| **Natural** | 12 di 16 | 2,64 dB | 0,32 /s | 12,46 | 14,15 | 12,20 | 14,57 |
+| **Even** | 14 di 16 | 2,12 dB | 0,70 /s | 8,96 | 8,98 | 9,06 | 14,57 |
+| **Forward** | 16 di 16 | 1,81 dB | 0,95 /s | 17,46 | 18,26 | 17,86 | 26,45 |
+
+Come leggerlo: ciò che trova in 15 s regge sul resto della ripresa; *Natural* e *Forward* stanno meglio delle regole di AUTO, *Even* alla pari; adattare la quantità alla
+voce guadagna poco in media (e niente per *Natural*). I giudici sono gli stessi che scelgono: l'esame dice che la scelta si trasferisce, non che suoni meglio.
+
 ## 8. Baseline convenzionali per i confronti
 Implementate in `DSP/Dynamics/BaselineCompressor` con le stesse primitive, così i confronti
 isolano l'architettura e non l'implementazione:

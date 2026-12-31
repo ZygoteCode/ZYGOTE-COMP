@@ -22,6 +22,7 @@ add_executable(zygote_tests
     Unit/FormantTrackerTests.cpp
     Unit/SmartLoudnessTests.cpp
     Unit/TakeTests.cpp
+    Unit/AssistantTests.cpp
 )
 target_include_directories(zygote_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(zygote_tests PRIVATE zygote_dsp Catch2::Catch2WithMain)
@@ -38,6 +39,7 @@ if (ZYGOTE_BUILD_PLUGIN)
         Integration/PresetTests.cpp
         Integration/AutoControllerTests.cpp
         Integration/TakeControllerTests.cpp
+        Integration/AssistantControllerTests.cpp
     )
     target_link_libraries(zygote_plugin_tests PRIVATE zygote_plugin_shared Catch2::Catch2WithMain)
     set_target_properties(zygote_plugin_tests PROPERTIES FOLDER "ZYGOTE/Tests")

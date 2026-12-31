@@ -8,7 +8,7 @@
 
 namespace zygote::dsp
 {
-/** What the friction law is told about a voice, live and over a whole take: how much of the sound is voice, and what a
+/** What the loudness stage is told about a voice, live and over a whole take: how much of the sound is voice, and what a
     movement of the gain costs at this moment (docs/DSP_MATHEMATICS.md sections 18.3 and 18.4). Everything is a
     continuous function of two measures, how loud the sound is against the usual loudness of the voice and how much
     its loudness moves by itself: no events, no segments, no classes.
@@ -19,10 +19,11 @@ struct LoudnessModel
 {
     static constexpr double kTickSeconds = 0.010;
 
-    /** Price of a movement in seconds of a 100 % error of power per dB, times audibility(). */
-    static constexpr double kPriceLive = 1.3, kPriceTake = 1.6;
-    /** Weak springs towards the gain at rest, live only: per dB and second, with and without voice. */
-    static constexpr double kSpringVoice = 0.005, kSpringPause = 0.04;
+    /** Over a take: price of a movement in seconds of a 100 % error of power per dB, times audibility(). */
+    static constexpr double kPriceTake = 1.6;
+    /** Live: how far (+- dB) the gain may stay from where it should be, times audibility(): it waits for a moment in
+        which moving is heard less. */
+    static constexpr double kCorridorDb = 1.5;
 
     /** The change of level that is just noticed in a steady sound (dB); the literature has 1 to 2 dB for voices. */
     static constexpr double kNoticedDb = 1.3;
@@ -43,9 +44,6 @@ struct LoudnessModel
         return std::max (kLeastAudibility, smoothstep (-belowUsualDb, -31.0, -13.0)
                                                / std::sqrt (1.0 + kOwnMotion * variance / (kNoticedDb * kNoticedDb)));
     }
-
-    /** Differences of loudness left to the performer (+- dB) at a depth of 0..1. */
-    [[nodiscard]] static double toleranceDb (double depth) noexcept { return 9.0 * std::pow (1.0 - clamp01 (depth), 1.5); }
 
     /** Loudness doubles every 10 dB. */
     [[nodiscard]] static double toSones (double db) noexcept { return std::pow (10.0, 0.03 * db); }

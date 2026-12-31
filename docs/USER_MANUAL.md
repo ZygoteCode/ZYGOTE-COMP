@@ -1,6 +1,6 @@
 # ZYGOTE COMP — Manuale utente
 
-Versione 0.2.0 (20/12/2026). Formato VST3 per Windows (64 bit), più un'applicazione Standalone.
+Versione 0.5.0 (31/12/2026). Formato VST3 per Windows (64 bit).
 
 ## 1. Che cos'è
 ZYGOTE COMP è un processore di dinamica per **voce cantata e parlata**. Oltre a livellare il
@@ -13,6 +13,10 @@ e pause**. Dalla versione 0.2 fa anche due cose che i compressori in genere non 
 - **porta la voce lontana dal microfono al livello della voce vicina**, distinguendo un cambio di
   distanza da un cambio di intenzione espressiva (*Distance*).
 
+Dalla 0.5 legge la ripresa intera una volta e poi sa tutto in anticipo (**READ TAKE**, §10), porta le frasi alla stessa
+loudness con un guadagno che si muove dove si sente meno (**LOUDNESS**, §10), e ha un **assistente** che ascolta 15 secondi
+della tua voce e propone regolazioni misurate (§11).
+
 Ogni decisione è DSP deterministico e spiegabile (nessuna intelligenza artificiale, nessuna
 connessione di rete). La latenza è **zero** per impostazione; un **lookahead** facoltativo
 (5–40 ms, dichiarato al DAW) migliora il livellamento sillabico.
@@ -22,7 +26,7 @@ registrazione. Quando la sorgente ha problemi che la dinamica non può riparare,
 mostrerà.
 
 ## 2. Installazione
-0. Versione pronta: scarica `ZYGOTE-COMP-v0.2.0-windows-x64-VST3.zip` dalla pagina Releases di
+0. Versione pronta: scarica `ZYGOTE-COMP-v0.5.0-windows-x64-VST3.zip` dalla pagina Releases di
    https://github.com/ZygoteCode/ZYGOTE-COMP ed estrai la cartella `ZYGOTE COMP.vst3`.
 1. Se compili dai sorgenti, il plugin si trova in
    `build\release\Source\ZygoteComp_artefacts\Release\VST3\ZYGOTE COMP.vst3` (cartella).
@@ -32,8 +36,8 @@ mostrerà.
 3. Riesegui la scansione dei plugin nel DAW. Il plugin appare come **ZYGOTE COMP**
    (produttore *ZygoteCode*, categoria *Fx | Dynamics*).
 
-Le sessioni e i preset salvati con la 0.1 si aprono con la 0.2 e suonano esattamente come prima:
-tutti i motori nuovi partono spenti.
+Le sessioni e i preset salvati con le versioni precedenti si aprono con la 0.5 e suonano esattamente come prima:
+tutto ciò che è nuovo parte spento.
 
 ## 3. Avvio rapido
 1. Inserisci ZYGOTE COMP sulla traccia voce (mono o stereo).
@@ -44,6 +48,9 @@ tutti i motori nuovi partono spenti.
 5. Sillabe irregolari? Alza **Syllable** (riga principale). Voce che si allontana dal microfono?
    Alza **Distance**.
 6. Compensa il livello con **Output** oppure attiva **AUTO GAIN** per confronti a pari loudness.
+
+**La via più breve (0.5):** pagina **ASSISTANT**, premi **LISTEN**, fai suonare la voce, scegli una delle proposte. Poi pagina
+**TAKE**, premi **READ TAKE** e fai suonare la ripresa una volta dall'inizio alla fine.
 
 In alternativa: attiva **AUTO**, fai suonare almeno 10–20 secondi di voce e lascia che il plugin
 proponga soglia, ratio, de-ess, protezione dai pop, lift e filtro del sidechain.
@@ -70,6 +77,7 @@ I modi non sono semplici preset: cambiano costanti interne e regole del motore A
 - **Amount** — profondità di tutte le azioni dinamiche (GR, lift, de-ess, taglio pop, sillabe,
   distanza).
 - **Syllable** — quanto del dislivello fra sillabe viene corretto (vedi §6).
+- **Loudness** (0.5) — quanta parte della differenza di loudness fra le frasi viene tolta (vedi §10). 0 % = spento.
 - **Distance** — quanto del calo di livello dovuto alla distanza viene recuperato (vedi §7).
 - **Mix** — miscela dry/wet (compressione parallela). Input/Output — guadagni prima e dopo.
 
@@ -222,10 +230,63 @@ parlato vero la quota di voce abbassata di oltre 1 dB a Breath −12 dB scende d
 - **Lettura** — M (momentaneo), S (breve termine), I (integrato), LRA (escursione di loudness),
   TP max (picco true massimo), guadagno del target e limitazione in corso. **RESET METER** riparte
   da zero (integrato, LRA e picco).
+- **NOISE GUARD** (0.5) — con LOUDNESS acceso: dove nessuno parla riprende il guadagno che alzerebbe lo sfondo, che così resta
+  sotto la voce quanto lo era nella registrazione, oppure 50 dB sotto. 0 % = il guadagno resta dov'è anche nelle pause. Non
+  può rendere lo sfondo più basso di com'era registrato: non è un gate né una riduzione del rumore.
 - Se il target chiede molta limitazione al ceiling, il limitatore lavora molto: con voci molto
   dinamiche conviene tenere i picchi più bassi con il leveler.
 
-## 10. AUTO
+## 10. Frasi alla stessa loudness: LOUDNESS e READ TAKE (0.5)
+**LOUDNESS** (riga principale) porta le frasi alla stessa loudness, misurata come la sente l'orecchio, con **un solo guadagno** in fondo
+alla catena. Si muove solo quanto serve e soprattutto dove si sente meno: negli attacchi, fra una parola e l'altra, non dentro
+una vocale tenuta. La percentuale è la parte di ogni differenza che viene tolta: 100 % = tutta, 50 % = metà, 0 % = spento
+(identico alla 0.4.1). Con un **LOUDNESS TARGET** lo stesso guadagno porta anche al target.
+
+**Dal vivo** il plugin può solo indovinare quanto sarà forte una frase appena cominciata: l'effetto sulle differenze fra le frasi è
+piccolo, il vantaggio vero è il livello giusto quasi subito invece che dopo molti secondi. **Con READ TAKE** le frasi si conoscono
+tutte prima, e il guadagno è giusto dalla prima sillaba.
+
+### Leggere la ripresa (pagina TAKE)
+1. Scegli le regolazioni (LOUDNESS, LOUDNESS TARGET, DISTANCE): puoi cambiarle anche dopo.
+2. Premi **READ TAKE**, poi play all'inizio della ripresa. La lettura avviene mentre ascolti, a velocità normale (o durante un
+   export).
+3. Ferma la riproduzione quando la ripresa è finita. In meno di un secondo i guadagni sono pronti.
+4. Da lì in poi, dovunque la ripresa sia stata letta, i guadagni di loudness, target e distanza sono quelli calcolati sull'insieme.
+
+- Il disegno mostra la loudness letta (grigio), quella che esce (linea chiara), il guadagno di loudness (verde) e quello di
+  distanza (azzurro). Le zone a righe non sono state lette.
+- **Cambiare LOUDNESS, target, DISTANCE, soglia o ratio** rifà il calcolo da solo, senza un'altra lettura.
+- **Hai spostato o cambiato una clip?** Rileggi solo quel pezzo: READ TAKE, play da lì, stop. Il resto rimane. Se in un punto suona un
+  audio diverso da quello letto, il plugin se ne accorge e lì lavora dal vivo.
+- **USE TAKE** spento = tutto dal vivo, per confrontare. **CLEAR** dimentica la lettura.
+- La lettura si salva con la sessione del DAW.
+- Serve un DAW che dica dov'è la testina di riproduzione (tutti i principali lo fanno).
+
+Misurato su 12 riprese vere (canto e parlato, target −16 LUFS): il dislivello fra le frasi scende da 4,6 dB (0.4.1) a 0,9 dB con la
+ripresa letta e LOUDNESS al 100 % (2,3 dal vivo); la prima frase è fuori posto di 0,5 dB invece di 8,7; la loudness finale sta entro 0,2 LU
+dal target.
+I dettagli e i limiti di queste misure sono in `DSP_MATHEMATICS.md` §18.7. Nessuna prova d'ascolto, per ora.
+
+## 11. L'assistente che ascolta 15 secondi (pagina ASSISTANT, 0.5)
+1. Premi **LISTEN** e fai suonare la voce (o canta, o parla). Ne tiene 15 secondi e salta da solo le pause lunghe. **STOP** va avanti
+   prima, con almeno 6 secondi.
+2. Prova una ventina di regolazioni **sul motore vero** con quello che ha sentito, in sottofondo, e misura che cosa fa ognuna.
+   Intanto il plugin continua a lavorare come prima.
+3. Compaiono quattro carte: **YOURS** (le tue regolazioni), **NATURAL** (mano leggera), **EVEN** (la voce più uniforme che non
+   pompa), **FORWARD** (densa, davanti nel mix). Un clic le imposta, **alla loudness che hai adesso**, così le confronti a orecchio e non a
+   volume. Ogni clic è un passo di UNDO; YOURS riporta le tue.
+
+I numeri sulle carte sono misurati, non stimati: **Uneven** quanto la loudness va su e giù (± dB), **Pumping** quanti gradini di guadagno al
+secondo si sentono di per sé, **Reduction** la riduzione media sulla voce. A sinistra trovi che cosa ha sentito: differenze fra le
+frasi, sfondo, respiri, pop, sibilanti, voce che si allontana, stanza, registrazione satura.
+
+- Se una proposta non serve (la voce è già uniforme, o verrebbe uguale a un'altra) la carta lo dice.
+- Non tocca modo, LOOKAHEAD, TRUE PEAK, target, Room, Character né i controlli di dettaglio. Spegne AUTO, che altrimenti sposterebbe ciò che hai
+  scelto.
+- Niente esce dal computer e non c'è nessuna rete neurale. Non riconosce lo stile e non ha gusto: decide il tuo orecchio.
+- Scegli un passaggio con frasi piano e frasi forti: le regolazioni sono fatte per quello che ha sentito.
+
+## 12. AUTO
 Con **AUTO** attivo il plugin analizza solo la voce attiva (livelli, dinamica, variazione fra
 frasi, sibilanti, pop, rumore di fondo) e, raggiunta una confidenza sufficiente (≈10 s di voce),
 regola soglia, ratio, de-ess, protezione pop, lift e SC HPF con isteresi. **Se muovi tu un
@@ -237,13 +298,14 @@ Dalla v0.4 AUTO regola anche **Syllable** (più livellamento quando le sillabe v
 prima della v0.4 con AUTO acceso continuano come prima (senza Syllable e Distance) finché AUTO non viene
 riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
 
-## 11. Preset
+## 13. Preset
 - Barra in alto: **<** / **>** per scorrere, clic sul nome per il menu per categorie (con
   ★ Preferiti), **★** per aggiungere ai preferiti, **SAVE** per salvare, **…** per rinominare,
   duplicare, eliminare (nel cestino) e aprire la cartella.
-- **149 preset di fabbrica** in 10 categorie (Spoken Voice, Singing, Microphone and Recording,
+- **157 preset di fabbrica** in 11 categorie (Spoken Voice, Singing, Microphone and Recording,
   Dynamic Problems, Creative Processing, Broadcast and Loudness, Mode Starters, Utility, Syllable
-  and Distance e, dalla 0.3, **Delivery and Room**: target di loudness, Breath e Room). Nella 0.2 ogni preset esistente ha ricevuto una scelta esplicita per i
+  and Distance, dalla 0.3 **Delivery and Room**: target di loudness, Breath e Room, e dalla 0.5 **Smart Loudness and Take**: LOUDNESS e
+  riprese lette). Nella 0.2 ogni preset esistente ha ricevuto una scelta esplicita per i
   motori nuovi (attivi dove servono, spenti su cori, preset di carattere, headset a distanza fissa,
   telefono); la descrizione lo indica. Ogni preset dichiara sorgente prevista, risultato atteso e
   limiti (menu **…** → *About this preset*).
@@ -253,11 +315,12 @@ riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
   appreso di Distance (i preset con Room ricordano nella descrizione che serve LOOKAHEAD ≥ 20 ms).
 - Preset utente: `Documenti\ZYGOTE COMP\Presets\User` (file JSON leggibili e versionati).
 
-## 12. Leggere l'interfaccia
+## 14. Leggere l'interfaccia
 - **IN / OUT** — livelli di picco con mantenimento. **GR** — riduzione totale.
 - **Vista dinamica** — in alto livello d'ingresso (grigio) e d'uscita (bianco); al centro la corsia
   **sillabe/distanza** (zero al centro, ±12 dB): barre rosa verso l'alto = boost di sillaba, verso
-  il basso = taglio di sillaba, linea azzurra = guadagno di distanza; in basso i contributi separati
+  il basso = taglio di sillaba, linea azzurra = guadagno di distanza, linea verde chiaro = guadagno di loudness e target; in basso
+  i contributi separati
   alla riduzione: leveler (azzurro), picchi (ambra), sibilanti (viola), pop (rosso) e lift (verde).
 - **Barra dei motori** — VOICE (voce attiva), ARTICULATION, SIBILANCE, PLOSIVE, SYLLABLE (si accende
   sui nuclei sillabici) e DISTANCE (luminosità proporzionale al guadagno di distanza); a destra
@@ -265,9 +328,11 @@ riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
 - Pagine **SYLLABLE** e **DISTANCE**: lettura in tempo reale del guadagno di sillaba, del deficit
   di distanza, dell'evidenza di "sforzo" (quanto il calo attuale somiglia a uno sforzo ridotto) e,
   con Room, del T60 stimato e della riduzione della coda.
-- Pagina **DELIVERY**: loudness M / S / I, LRA, TP max, guadagno del target e limitazione.
+- Pagina **DELIVERY**: loudness M / S / I, LRA, TP max, guadagno di loudness o del target, guardia del rumore e limitazione. "(take)"
+  accanto al guadagno: arriva dalla ripresa letta.
+- Pagine **TAKE** e **ASSISTANT**: vedi §10 e §11. "TAKE" nella barra dei motori = la ripresa letta è in uso.
 
-## 13. Dati tecnici
+## 15. Dati tecnici
 - Latenza: **0 campioni** (lookahead Off); con il lookahead `round(ms × fs / 1000)` campioni (es.
   960 a 48 kHz con 20 ms), più il limitatore TRUE PEAK se attivo (108 campioni a 48 kHz, 102 a
   44,1, 180 a 96, 324 a 192), dichiarati al DAW. Ingressi: mono→mono, stereo→stereo (guadagno
@@ -281,7 +346,11 @@ riacceso. AUTO non tocca Breath, Room né la pagina DELIVERY.
 - Nessuna allocazione di memoria, lock o accesso a disco nel thread audio (verificato da test,
   anche con tutti i motori 0.2 e il lookahead attivi).
 
-## 14. Limiti noti
+## 16. Limiti noti
+- LOUDNESS dal vivo cambia poco le differenze fra le frasi: il livello di una frase si conosce solo dopo averla sentita. Per quello
+  c'è READ TAKE, che però legge a velocità normale e solo dove il DAW dice la posizione.
+- L'assistente giudica con quattro misure (uniformità, pompaggio, sfondo, picchi) i cui pesi sono una scelta di progetto, non il risultato
+  di prove d'ascolto; non sente il timbro né il contesto del brano, e 15 secondi non rappresentano una canzone intera.
 - Senza lookahead, i primi istanti di un transitorio più rapido dell'attacco possono superare il
   Peak Ceiling, e il guadagno di una sillaba debole arriva dopo l'inizio della sillaba.
 - I pop con energia quasi tutta sopra 60 Hz vengono riconosciuti meno di frequente (i pop reali dopo un

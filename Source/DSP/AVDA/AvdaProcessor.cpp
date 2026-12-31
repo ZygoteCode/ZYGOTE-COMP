@@ -1307,7 +1307,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
             const double momentary = outputMeter.momentaryLufs(); // NaN until the first 400 ms
             r[kTelMomentary]        = std::isfinite (momentary) ? (float) momentary : -120.0f;
             r[kTelGrBreath]         = (float) (frozenGrDb >= 0.0 ? 0.0 : a * breathAudioDb);
-            r[kTelPhraseGain]       = (float) (smartOn ? targetGainDb - smartLoudness.restDb() : 0.0);
+            r[kTelPhraseGain]       = (float) (smartOn ? smartLoudness.phraseGainDb() : 0.0);
             r[kTelNoiseGuard]       = (float) guardDb;
         }
 
@@ -1359,7 +1359,7 @@ void AvdaProcessor::process (float* const* channels, int numChannels, int numSam
     block.truePeakActive    = tpFade > 0.0;
     block.matchGainDb       = (float) amplitudeToDb (matchGain);
     block.sidechainActive   = K > 0;
-    block.phraseGainDb      = (float) (smartOn ? smartLoudness.gainDb() - smartLoudness.restDb() : 0.0);
+    block.phraseGainDb      = (float) (smartOn ? smartLoudness.phraseGainDb() : 0.0);
     block.smartKnowsVoice   = smartOn && smartLoudness.knowsVoice();
     block.takeInUse         = takeBlend > 0.5;
     block.deliveryRestDb    = smartOn && smartLoudness.knowsRest() ? (float) smartLoudness.restDb() : std::numeric_limits<float>::quiet_NaN();

@@ -1,10 +1,11 @@
-// Smart loudness (v0.5): the loudness formula, the friction law (exact over a take, bounded live), the live stage, the noise
-// guard, and the engine around them.
+// Smart loudness (v0.5): the loudness formula, the friction law (exact over a take), the belief about a phrase, the live stage,
+// the noise guard, and the engine around them.
 #include "DSP/AVDA/AvdaProcessor.h"
 #include "DSP/Loudness/EarLoudness.h"
 #include "DSP/Loudness/FrictionLaw.h"
 #include "DSP/Loudness/LoudnessModel.h"
 #include "DSP/Loudness/NoiseGuard.h"
+#include "DSP/Loudness/PhraseBelief.h"
 #include "DSP/Loudness/SmartLoudness.h"
 #include "Support/AllocationCounter.h"
 #include "Support/TestSignals.h"
@@ -82,23 +83,6 @@ std::vector<double> wholeTake (const Problem& q)
     const auto end = law.bounds (1.0e-9);
     std::vector<double> g (q.w.size());
     FrictionLaw::solveBackwards (b, 0.5 * (end.lower + end.upper), g);
-    return g;
-}
-
-std::vector<double> live (const Problem& q)
-{
-    FrictionLaw law;
-    std::vector<double> g;
-    double x = 0.0;
-    for (std::size_t t = 0; t < q.w.size(); ++t)
-    {
-        x = law.bounds (q.p[t]).clamp (x);
-        law.pass (q.p[t]);
-        if (q.w[t] > 0.0)
-            law.push (q.w[t], q.d[t]);
-        x = law.bounds (q.p[t]).clamp (x);
-        g.push_back (x);
-    }
     return g;
 }
 
@@ -227,33 +211,44 @@ TEST_CASE ("Friction law: the backward pass is the exact optimum for prices that
         INFO ("seed " << seed << ": law " << best << ", brute force on the grid " << grid);
         CHECK (best <= grid + 1.0e-9);           // never worse than the grid
         CHECK (best >= grid - 0.02 * std::abs (grid)); // and no better than a grid can miss
-
-        // The live rule cannot beat it and stays within its guarantee.
-        const double kappa = *std::max_element (q.p.begin(), q.p.end()) / *std::min_element (q.p.begin(), q.p.end());
-        double floorCost = 0.0; // the cost that no gain can avoid: phi has its minimum where the error is 0
-        for (std::size_t t = 0; t < q.w.size(); ++t)
-            floorCost += q.w[t] * 10.0 / std::log (10.0);
-        const double liveCost = costOf (live (q), q.w, q.d, q.p) - floorCost, optimal = best - floorCost;
-        CHECK (liveCost >= optimal - 1.0e-9);
-        CHECK (liveCost <= (1.0 + 2.0 * kappa) * optimal);
     }
 }
 
-TEST_CASE ("Friction law: a cheap moment does not make the live gain forget what it was told", "[loudness][smart]")
+TEST_CASE ("Phrase belief: grows with the evidence, goes back to usual in a pause, learns how even a voice is", "[loudness][smart]")
 {
-    // The counterexample against a single clamp: the voice pushes up for a long time, every 20th moment is nearly free and
-    // pushes a little the other way.
-    Problem q;
-    for (int t = 0; t < 600; ++t)
-    {
-        const bool cheap = t % 20 == 19;
-        q.p.push_back (cheap ? 0.001 : 1.0);
-        q.w.push_back (cheap ? 0.0001 : 0.01);
-        q.d.push_back (cheap ? 6.0 : -6.0);
-    }
-    const auto g = live (q);
-    CHECK (g[40] > 4.0);
-    CHECK_THAT (g.back(), WithinAbs (6.0, 1.0));
+    PhraseBelief b;
+    auto run = [&b] (double seconds, double voice, double deviation) {
+        for (int i = 0; i < (int) std::lround (seconds * 100.0); ++i)
+            b.update (voice, deviation);
+        return b.db();
+    };
+    // A phrase 6 dB louder than usual: hardly believed after 0.1 s, half after a second, mostly after three; never overdone.
+    CHECK (run (0.1, 1.0, 6.0) < 1.5);
+    const double one = run (0.9, 1.0, 6.0), three = run (2.0, 1.0, 6.0);
+    CHECK (one > 2.0);
+    CHECK (one < 5.5);
+    CHECK (three > one);
+    CHECK (three < 6.0);
+    // Half a second of pause and it counts for little: the next phrase is a new one.
+    CHECK (run (0.5, 0.0, -40.0) < 0.25 * three);
+
+    // A voice that keeps its level is hardly followed, one that does not is.
+    auto spreadAfter = [&] (double swing) {
+        b.reset();
+        for (int k = 0; k < 20; ++k)
+        {
+            run (1.5, 1.0, k % 2 == 0 ? swing : -swing);
+            run (0.4, 0.0, -40.0);
+        }
+        return b.spreadDb();
+    };
+    const double even = spreadAfter (0.2), uneven = spreadAfter (6.0);
+    CHECK (even < 0.75 * PhraseBelief::kFirstSpreadDb);
+    CHECK (uneven > 3.5);
+    spreadAfter (0.2);
+    const double little = run (0.5, 1.0, 5.0);
+    spreadAfter (6.0);
+    CHECK (run (0.5, 1.0, 5.0) > 1.5 * little);
 }
 
 TEST_CASE ("Friction law: tolerance leaves small differences alone and moves no more than needed", "[loudness][smart]")
@@ -280,8 +275,26 @@ TEST_CASE ("Smart loudness, live: even phrases, on target, exact zero when off",
     }
     // A soft phrase gets more gain than a loud one by its end (phrases 5 and 6 of 1.6 s each).
     const double soft = column (on, 0.3 + 4 * 1.6 + 1.15, kTelTargetGain), loud = column (on, 0.3 + 5 * 1.6 + 1.15, kTelTargetGain);
-    CHECK (soft > loud + 2.0);
+    CHECK (soft > loud + 1.5); // of 10 dB: after 1.2 s of a phrase no more is known
     REQUIRE (a.size() == in.size());
+
+    // 50 % takes away about half as much.
+    std::vector<float> half;
+    render (smartParameters (0.5), in, fs, 512, &half);
+    const double softHalf = column (half, 0.3 + 4 * 1.6 + 1.15, kTelTargetGain), loudHalf = column (half, 0.3 + 5 * 1.6 + 1.15, kTelTargetGain);
+    CHECK_THAT ((softHalf - loudHalf) / (soft - loud), WithinAbs (0.5, 0.2));
+}
+
+TEST_CASE ("Smart loudness, live: an even voice is left alone", "[loudness][smart][avda]")
+{
+    const double fs = 48000.0;
+    const auto in = phrases (fs, { -20, -20, -20, -20, -20, -20, -20, -20, -20, -20 });
+    std::vector<float> on;
+    render (smartParameters (1.0, 0), in, fs, 512, &on); // no target: the gain at rest is 0 dB
+    double most = 0.0;
+    for (std::size_t i = (std::size_t) (2.0 * fs); i < in.size(); i += 480)
+        most = std::max (most, std::abs ((double) on[i * kTelNumColumns + kTelTargetGain]));
+    CHECK (most < 0.6);
 }
 
 TEST_CASE ("Smart loudness does not depend on the block size and never allocates", "[loudness][smart][realtime]")

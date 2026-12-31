@@ -5,6 +5,7 @@
 #include "DSP/AVDA/AvdaProcessor.h"
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
+#include "Utilities/AssistantController.h"
 #include "Utilities/AutoController.h"
 #include "Utilities/EditHistory.h"
 #include "Utilities/TakeController.h"
@@ -126,6 +127,8 @@ public:
 
     /** READ TAKE (v0.5; message thread). */
     TakeController& getTakeController() noexcept { return take; }
+    /** The assistant that listens to 15 s (v0.5; message thread). */
+    AssistantController& getAssistantController() noexcept { return assistant; }
     /** The parameters as the engine gets them (any thread). */
     [[nodiscard]] dsp::AvdaParameters readParameters() const noexcept { return reader.read(); }
     /** The reference LEARN CLOSE fixed: level, tone, pitch in semitones re 100 Hz; left alone when there is none. */
@@ -151,6 +154,7 @@ private:
     std::unique_ptr<presets::PresetManager> presetManager;
     AutoController autoController { *this };
     TakeController take { *this };
+    AssistantController assistant { *this };
     std::atomic<float>* useTake = nullptr;
     std::atomic<bool> statsResetRequested { false };
     std::atomic<bool> loudnessResetRequested { false };
